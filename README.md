@@ -21,7 +21,7 @@ cd Obsidian-Tools-for-Windows
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
-If you don't use Git, grab the `.zip` from [Releases](https://github.com/lilbordyyy/Obsidian-Tools-for-Windows/releases), extract it, and run `setup.ps1`.
+If you don't use Git, grab the `.zip` from [Releases](https://github.com/lilbordyyy/Obsidian-Tools-for-Windows/releases), extract it, open PowerShell inside the extracted folder that contains `setup.ps1`, and run `powershell -ExecutionPolicy Bypass -File .\setup.ps1`.
 
 Each folder also has its own `README.md` if you want to run a script directly.
 
@@ -41,7 +41,8 @@ Each folder also has its own `README.md` if you want to run a script directly.
 ## Needs
 - Windows 10 or 11 (PowerShell 5.1+ or 7+)
 - Git (only for `obsidian-github-sync` and Git checks)
-- [MarkItDown](https://github.com/microsoft/markitdown) (the installer can grab `uv` and `markitdown` for you if missing)
+- `winget` (only if you want `markitdown-explorer` to auto-install `uv`)
+- [MarkItDown](https://github.com/microsoft/markitdown) (the installer can grab `uv` and `markitdown[pdf,docx,pptx,xlsx]` for you if missing)
 
 ## License
 [MIT](LICENSE)
