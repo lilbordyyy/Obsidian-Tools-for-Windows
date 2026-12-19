@@ -9,7 +9,8 @@ param(
     [switch]$SkipOrphans,
     [string[]]$TaskNames = @(),
     [string[]]$RequiredFiles = @(),
-    [string]$Branch = 'main'
+    [string]$Branch = 'main',
+    [string]$Remote = 'origin'
 )
 
 $ErrorActionPreference = 'Continue'
@@ -32,6 +33,7 @@ function Find-Git {
 
 function Test-JsonText {
     param([string]$RawText)
+    if ([string]::IsNullOrWhiteSpace($RawText)) { return $false }
     try {
         ConvertFrom-Json -InputObject $RawText -ErrorAction Stop | Out-Null
         return $true
@@ -49,13 +51,17 @@ function Test-JsonText {
     }
 }
 
-$cleanVault = $VaultPath.Trim().Trim('"').TrimEnd('\', '/')
+$cleanVault = $VaultPath.Trim().Trim('"')
+if ($cleanVault -notmatch '^[A-Za-z]:\\$') { $cleanVault = $cleanVault.TrimEnd('\', '/') }
 if (-not (Test-Path -LiteralPath $cleanVault -PathType Container)) {
     Write-Host "[FAIL] Vault path not found: $cleanVault"
     exit 1
 }
 
-$vaultRoot = (Resolve-Path -LiteralPath $cleanVault).Path.TrimEnd('\', '/')
+$vaultRoot = (Resolve-Path -LiteralPath $cleanVault).ProviderPath
+if ($vaultRoot -notmatch '^[A-Za-z]:\\$') { $vaultRoot = $vaultRoot.TrimEnd('\', '/') }
+$rootPrefixLen = if ($vaultRoot.EndsWith('\')) { $vaultRoot.Length } else { $vaultRoot.Length + 1 }
+
 Write-Host "=== Vault Health Check ($(Get-Date -Format 'dd-MM-yyyy HH:mm')) ==="
 
 # 1. Obsidian JSON validity
@@ -66,7 +72,7 @@ if (Test-Path -LiteralPath $obsidianDir -PathType Container) {
     foreach ($jf in $jsonFiles) {
         $raw = Get-Content -LiteralPath $jf.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
         if ($null -eq $raw -or -not (Test-JsonText -RawText $raw)) {
-            $badJson += $jf.FullName.Substring($vaultRoot.Length).TrimStart('\', '/')
+            $badJson += $jf.FullName.Substring($rootPrefixLen)
         }
     }
     if ($badJson.Count -eq 0) {
@@ -81,7 +87,7 @@ if (Test-Path -LiteralPath $obsidianDir -PathType Container) {
 
 # Collect all non-ignored vault files (attachments + Markdown notes)
 $allVaultFiles = @(Get-ChildItem -LiteralPath $vaultRoot -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
-    $rel = $_.FullName.Substring($vaultRoot.Length).TrimStart('\', '/')
+    $rel = $_.FullName.Substring($rootPrefixLen)
     $rel -notmatch '^(\.obsidian|\.trash|\.git)(\\|/|$)'
 })
 $mdFiles = @($allVaultFiles | Where-Object { $_.Extension -ieq '.md' })
@@ -93,18 +99,28 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
     $noteMeta = @()
 
     foreach ($vf in $allVaultFiles) {
-        $relPath = $vf.FullName.Substring($vaultRoot.Length).TrimStart('\', '/').Replace('\', '/')
-        $relNoExt = if ($relPath.EndsWith('.md', [System.StringComparison]::OrdinalIgnoreCase)) {
-            $relPath.Substring(0, $relPath.Length - 3)
-        } else { $relPath }
+        $relPath = $vf.FullName.Substring($rootPrefixLen).Replace('\', '/')
         [void]$validTargets.Add($relPath)
-        [void]$validTargets.Add($relNoExt)
         [void]$validTargets.Add($vf.Name)
-        [void]$validTargets.Add($vf.BaseName)
+
+        $parts = $relPath -split '/'
+        for ($i = 1; $i -lt $parts.Length; $i++) {
+            $suffix = ($parts[$i..($parts.Length - 1)]) -join '/'
+            [void]$validTargets.Add($suffix)
+            if ($vf.Extension -ieq '.md' -and $suffix.EndsWith('.md', [System.StringComparison]::OrdinalIgnoreCase)) {
+                [void]$validTargets.Add($suffix.Substring(0, $suffix.Length - 3))
+            }
+        }
+
+        if ($vf.Extension -ieq '.md') {
+            $relNoExt = $relPath.Substring(0, $relPath.Length - 3)
+            [void]$validTargets.Add($relNoExt)
+            [void]$validTargets.Add($vf.BaseName)
+        }
     }
 
     foreach ($mf in $mdFiles) {
-        $relPath = $mf.FullName.Substring($vaultRoot.Length).TrimStart('\', '/').Replace('\', '/')
+        $relPath = $mf.FullName.Substring($rootPrefixLen).Replace('\', '/')
         $relNoExt = $relPath.Substring(0, $relPath.Length - 3)
         $incoming[$relNoExt.ToLowerInvariant()] = 0
         $noteMeta += [PSCustomObject]@{
@@ -125,12 +141,13 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
 
     $checkedLinks = 0
     $brokenLinks = @()
-    $fencedBacktick = '(?ms)^(`{3,})[^\r\n]*\r?\n.*?^\1\s*$'
-    $fencedTilde = '(?ms)^(~{3,})[^\r\n]*\r?\n.*?^\1\s*$'
+    $fencedBacktick = '(?ms)^[ \t>]*(`{3,})[^\r\n]*\r?\n.*?^[ \t>]*\1\s*$'
+    $fencedTilde = '(?ms)^[ \t>]*(~{3,})[^\r\n]*\r?\n.*?^[ \t>]*\1\s*$'
     $obsidianComment = '(?s)%%.*?%%'
     $htmlComment = '(?s)<!--.*?-->'
-    $inlineCode = '`[^`\r\n]*`'
-    $linkPattern = '\[\[([^\]]+)\]\]'
+    $inlineMultiBacktick = '(`{2,})[\s\S]*?\1'
+    $inlineSingleBacktick = '`[^`\r\n]*`'
+    $linkPattern = '\[\[([^\]\r\n]+)\]\]'
 
     foreach ($n in $noteMeta) {
         $rawText = Get-Content -LiteralPath $n.File.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
@@ -139,13 +156,15 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
         $cleaned = [regex]::Replace($cleaned, $fencedTilde, '')
         $cleaned = [regex]::Replace($cleaned, $obsidianComment, '')
         $cleaned = [regex]::Replace($cleaned, $htmlComment, '')
-        $cleaned = [regex]::Replace($cleaned, $inlineCode, '')
+        $cleaned = [regex]::Replace($cleaned, $inlineMultiBacktick, '')
+        $cleaned = [regex]::Replace($cleaned, $inlineSingleBacktick, '')
 
         foreach ($m in [regex]::Matches($cleaned, $linkPattern)) {
             $rawLink = $m.Groups[1].Value.Trim()
             # Handle escaped pipes inside Markdown tables ([[Note\|Alias]])
             $target = ($rawLink -split '\|', 2)[0].TrimEnd('\')
             $target = ($target -split '#', 2)[0].Trim().Replace('\', '/')
+            $target = ($target -replace '^(\./)+', '').TrimStart('/')
             if (-not $target -or $target -match '^https?://') { continue }
 
             $checkedLinks++
@@ -183,7 +202,7 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
     if (-not $SkipOrphans) {
         $excludeRoot = @('readme.md', 'index.md', 'home.md')
         if ($IndexFile) {
-            $normIdx = $IndexFile.Replace('\', '/').TrimStart('.', '/').ToLowerInvariant()
+            $normIdx = ($IndexFile.Replace('\', '/') -replace '^(\./)+', '').TrimStart('/').ToLowerInvariant()
             $excludeRoot += $normIdx
         }
         $orphans = @()
@@ -206,7 +225,7 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
 # 4. Large files (>$MaxFileSizeMB MB, excluding .git and .trash)
 $limitBytes = [int64]$MaxFileSizeMB * 1MB
 $largeFiles = @(Get-ChildItem -LiteralPath $vaultRoot -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
-    $rel = $_.FullName.Substring($vaultRoot.Length).TrimStart('\', '/')
+    $rel = $_.FullName.Substring($rootPrefixLen)
     ($rel -notmatch '^(\.git|\.trash)(\\|/|$)') -and ($_.Length -gt $limitBytes)
 })
 if ($largeFiles.Count -eq 0) {
@@ -222,7 +241,7 @@ if ($largeFiles.Count -eq 0) {
 
 # 5. Optional index line count
 if ($IndexFile) {
-    $normIdxPath = $IndexFile.Replace('\', '/').TrimStart('.', '/')
+    $normIdxPath = ($IndexFile.Replace('\', '/') -replace '^(\./)+', '').TrimStart('/')
     $idxPath = Join-Path $vaultRoot $normIdxPath
     if (Test-Path -LiteralPath $idxPath -PathType Leaf) {
         $lines = @(Get-Content -LiteralPath $idxPath -Encoding UTF8).Count
@@ -234,12 +253,15 @@ if ($IndexFile) {
     }
 }
 
-# 6. Optional Scheduled Tasks (exact name match)
+# 6. Optional Scheduled Tasks (exact name match, root folder)
 foreach ($tn in $TaskNames) {
-    $t = Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -eq $tn } | Select-Object -First 1
+    $t = Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -eq $tn -and $_.TaskPath -eq '\' } | Select-Object -First 1
     if ($t) {
         $info = Get-ScheduledTaskInfo -TaskName $t.TaskName -TaskPath $t.TaskPath
-        if ($t.State -eq 'Running') {
+        if ($t.State -eq 'Disabled') {
+            $warns++
+            Write-Host "[WARN] Task $tn : State=Disabled"
+        } elseif ($t.State -eq 'Running') {
             Write-Host "[INFO] Task $tn : State=Running, Next=$($info.NextRunTime)"
         } elseif ($info.LastTaskResult -eq 267011) {
             Write-Host "[INFO] Task $tn : State=$($t.State), has not run yet, Next=$($info.NextRunTime)"
@@ -296,20 +318,29 @@ if (Test-Path -LiteralPath (Join-Path $vaultRoot '.git')) {
     } else {
         Push-Location -LiteralPath $vaultRoot
         try {
+            $statusOut = & $git status --short 2>&1
+            $statusExit = $LASTEXITCODE
             $curBranch = (& $git branch --show-current 2>$null | Out-String).Trim()
-            $dirty = @(& $git status --short 2>$null | Where-Object { $_ })
-            $abRaw = (& $git rev-list --left-right --count "HEAD...origin/$Branch" 2>$null | Out-String).Trim()
+            if (-not $curBranch) { $curBranch = '(detached)' }
+            $abRaw = (& $git rev-list --left-right --count "HEAD...$Remote/$Branch" 2>$null | Out-String).Trim()
             $abExit = $LASTEXITCODE
         } finally {
             Pop-Location
         }
-        $abText = if ($abExit -eq 0 -and $abRaw -match '^(\d+)\s+(\d+)$') {
-            "ahead $($Matches[1]) / behind $($Matches[2])"
+        if ($statusExit -ne 0) {
+            $warns++
+            $errMsg = ($statusOut | Out-String).Trim()
+            Write-Host "[WARN] Git status failed: $errMsg"
         } else {
-            'no upstream'
+            $dirty = @($statusOut | Where-Object { $_ -and $_.ToString().Trim() })
+            $abText = if ($abExit -eq 0 -and $abRaw -match '^(\d+)\s+(\d+)$') {
+                "ahead $($Matches[1]) / behind $($Matches[2])"
+            } else {
+                'no upstream'
+            }
+            $bStatus = if ($curBranch -eq $Branch) { 'PASS' } else { $warns++; 'WARN' }
+            Write-Host "[$bStatus] Git branch: $curBranch | Uncommitted: $($dirty.Count) | vs $Remote/$Branch : $abText"
         }
-        $bStatus = if ($curBranch -eq $Branch) { 'PASS' } else { $warns++; 'WARN' }
-        Write-Host "[$bStatus] Git branch: $curBranch | Uncommitted: $($dirty.Count) | vs origin/$Branch : $abText"
     }
 } else {
     Write-Host '[INFO] Git: not a Git repository'
