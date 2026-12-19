@@ -6,16 +6,15 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $convertScript = Join-Path $PSScriptRoot 'convert-to-markdown.ps1'
-if (-not (Test-Path $convertScript)) {
+if (-not (Test-Path -LiteralPath $convertScript)) {
     throw "convert-to-markdown.ps1 not found at $convertScript"
 }
 
-# Check for MarkItDown CLI and optionally install via winget + uv
 function Find-MarkItDown {
     $cmd = Get-Command markitdown -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
     $localExe = Join-Path $env:USERPROFILE '.local\bin\markitdown.exe'
-    if (Test-Path $localExe) { return $localExe }
+    if (Test-Path -LiteralPath $localExe) { return $localExe }
     return $null
 }
 
@@ -25,7 +24,7 @@ function Find-Uv {
         "$env:USERPROFILE\.local\bin\uv.exe"
     )
     foreach ($c in $candidates) {
-        if (Test-Path $c) { return $c }
+        if (Test-Path -LiteralPath $c) { return $c }
     }
     $cmd = Get-Command uv -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
@@ -41,24 +40,38 @@ if (-not (Find-MarkItDown)) {
     if ($doInstall) {
         $uvExe = Find-Uv
         if (-not $uvExe) {
-            Write-Output 'Installing uv via winget...'
-            winget install --id=astral-sh.uv -e --accept-package-agreements --accept-source-agreements
-            $uvExe = Find-Uv
+            if (Get-Command winget -ErrorAction SilentlyContinue) {
+                Write-Output 'Installing uv via winget...'
+                winget install --id=astral-sh.uv -e --accept-package-agreements --accept-source-agreements
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Warning "winget exited with code $LASTEXITCODE. Install uv manually from https://docs.astral.sh/uv/"
+                }
+                $uvExe = Find-Uv
+            } else {
+                Write-Warning 'winget not found. Install uv manually from https://docs.astral.sh/uv/ and then run: uv tool install "markitdown[pdf,docx,pptx,xlsx]"'
+            }
         }
         if ($uvExe) {
-            Write-Output 'Installing MarkItDown CLI via uv...'
-            & $uvExe tool install markitdown
-            & $uvExe tool update-shell
+            Write-Output 'Installing MarkItDown CLI with PDF/Office extras via uv...'
+            & $uvExe tool install 'markitdown[pdf,docx,pptx,xlsx]'
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "uv tool install failed with exit code $LASTEXITCODE."
+            } else {
+                & $uvExe tool update-shell
+            }
         }
     }
     if (-not (Find-MarkItDown)) {
-        Write-Warning 'MarkItDown CLI is not installed yet. Install it later with: uv tool install markitdown'
+        Write-Warning 'MarkItDown CLI is not installed yet. Install it later with: uv tool install "markitdown[pdf,docx,pptx,xlsx]"'
     }
 }
 
 $cmdValue = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$convertScript`" -InputPath `"%1`""
 
-foreach ($ext in $Extensions) {
+foreach ($rawExt in $Extensions) {
+    $ext = $rawExt.Trim()
+    if (-not $ext) { continue }
+    if (-not $ext.StartsWith('.')) { $ext = ".$ext" }
     $shellKey = "HKCU:\Software\Classes\SystemFileAssociations\$ext\shell\MarkItDown"
     $cmdKey = "$shellKey\command"
     New-Item -Path $cmdKey -Force | Out-Null
@@ -68,3 +81,4 @@ foreach ($ext in $Extensions) {
 }
 
 Write-Output 'Done. Right-click (or Shift+Right-click on Windows 11) a supported file to convert it.'
+Write-Output 'Note: Do not move or delete this folder after installing, or run uninstall-context-menu.ps1 first.'
