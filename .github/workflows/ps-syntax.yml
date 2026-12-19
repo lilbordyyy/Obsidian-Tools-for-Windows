@@ -13,14 +13,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Parse all .ps1 files
+      - name: Parse all .ps1 files (PowerShell 7)
         shell: pwsh
         run: |
           $files = Get-ChildItem -Recurse -Filter '*.ps1' -File
-          if (-not $files) {
-            Write-Host 'No .ps1 files found.'
-            exit 0
-          }
           $errors = @()
           foreach ($file in $files) {
             $parseErrors = $null
@@ -31,7 +27,29 @@ jobs:
                 $errors += "$($file.FullName):$($err.Extent.StartLineNumber): $($err.Message)"
               }
             } else {
-              Write-Host "OK: $($file.FullName)"
+              Write-Host "OK (PS7): $($file.FullName)"
+            }
+          }
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
+
+      - name: Parse all .ps1 files (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $files = Get-ChildItem -Recurse -Filter '*.ps1' -File
+          $errors = @()
+          foreach ($file in $files) {
+            $parseErrors = $null
+            $tokens = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$parseErrors)
+            if ($parseErrors -and $parseErrors.Count -gt 0) {
+              foreach ($err in $parseErrors) {
+                $errors += "$($file.FullName):$($err.Extent.StartLineNumber): $($err.Message)"
+              }
+            } else {
+              Write-Host "OK (PS5.1): $($file.FullName)"
             }
           }
           if ($errors.Count -gt 0) {
