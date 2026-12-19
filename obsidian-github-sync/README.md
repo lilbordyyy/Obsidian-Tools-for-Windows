@@ -1,6 +1,6 @@
 # Obsidian GitHub Hourly Sync
 
-Lightweight PowerShell script and Windows Task Scheduler installer to back up any local Obsidian vault to GitHub every hour with filename-tagged commit messages.
+PowerShell script and Task Scheduler setup to back up a local Obsidian vault to GitHub every hour.
 
 ## Features
 - Commits only when files actually change (no empty commits)

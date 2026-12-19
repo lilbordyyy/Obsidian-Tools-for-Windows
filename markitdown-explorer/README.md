@@ -1,6 +1,6 @@
 # MarkItDown Explorer Context Menu
 
-Right-click any `.pdf`, `.docx`, `.pptx`, or `.xlsx` file in Windows Explorer and convert it to clean Markdown beside the original file (no admin rights required).
+Right-click any `.pdf`, `.docx`, `.pptx`, or `.xlsx` file in Windows Explorer and convert it to a Markdown file in the same folder. No admin rights needed.
 
 ## Prerequisites
 - Windows 10 or 11
