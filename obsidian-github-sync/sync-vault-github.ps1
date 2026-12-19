@@ -71,13 +71,14 @@ if (-not (Test-Path -LiteralPath $gitDir)) {
 }
 
 # Abort safely if a merge, rebase, or lock file is active
-foreach ($stateFile in @('MERGE_HEAD', 'REBASE_HEAD', 'CHERRY_PICK_HEAD', 'index.lock')) {
+foreach ($stateFile in @('MERGE_HEAD', 'REBASE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'index.lock')) {
     if (Test-Path -LiteralPath (Join-Path $gitDir $stateFile)) {
         Write-SyncLog "SKIP: Active Git state ($stateFile) detected. Resolve it manually before syncing."
         return
     }
 }
 
+$env:GIT_TERMINAL_PROMPT = '0'
 $prevEncoding = [Console]::OutputEncoding
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 

@@ -4,6 +4,8 @@ param(
     [string]$TaskName = 'ObsidianVaultGitSync',
     [ValidateRange(1, 168)]
     [int]$IntervalHours = 1,
+    [string]$Branch = 'main',
+    [string]$Remote = 'origin',
     [switch]$NoFilenames
 )
 
@@ -58,10 +60,10 @@ try {
 }
 
 $extraFlag = if ($NoFilenames) { ' -NoFilenames' } else { '' }
-$argLine = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$syncScript`" -VaultPath `"$resolvedVault`"$extraFlag"
+$argLine = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$syncScript`" -VaultPath `"$resolvedVault`" -Branch `"$Branch`" -Remote `"$Remote`"$extraFlag"
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argLine
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Hours $IntervalHours)
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
 Write-Output "Registered '$TaskName' to sync '$resolvedVault' every $IntervalHours hour(s)."
