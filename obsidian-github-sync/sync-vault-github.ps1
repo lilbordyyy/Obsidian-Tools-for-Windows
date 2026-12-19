@@ -57,13 +57,15 @@ function Invoke-GitCapture {
 
 $git = Find-Git
 
-$cleanVault = $VaultPath.Trim().Trim('"').TrimEnd('\', '/')
+$cleanVault = $VaultPath.Trim().Trim('"')
+if ($cleanVault -notmatch '^[A-Za-z]:\\$') { $cleanVault = $cleanVault.TrimEnd('\', '/') }
 if (-not (Test-Path -LiteralPath $cleanVault -PathType Container)) {
     Write-SyncLog "ERROR: Vault folder not found: $cleanVault"
     throw "Vault folder not found: $cleanVault"
 }
 
-$resolvedVault = (Resolve-Path -LiteralPath $cleanVault).Path.TrimEnd('\', '/')
+$resolvedVault = (Resolve-Path -LiteralPath $cleanVault).ProviderPath
+if ($resolvedVault -notmatch '^[A-Za-z]:\\$') { $resolvedVault = $resolvedVault.TrimEnd('\', '/') }
 $gitDir = Join-Path $resolvedVault '.git'
 if (-not (Test-Path -LiteralPath $gitDir)) {
     Write-SyncLog "ERROR: Git repository not found at: $resolvedVault"
@@ -79,11 +81,22 @@ foreach ($stateFile in @('MERGE_HEAD', 'REBASE_HEAD', 'rebase-merge', 'rebase-ap
 }
 
 $env:GIT_TERMINAL_PROMPT = '0'
-$prevEncoding = [Console]::OutputEncoding
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$prevEncoding = $null
+try {
+    $prevEncoding = [Console]::OutputEncoding
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+} catch {
+    # Headless/redirected hosts may not expose a console handle
+}
 
 Push-Location -LiteralPath $resolvedVault
 try {
+    $symRes = Invoke-GitCapture -GitExe $git -GitArgs @('symbolic-ref', '-q', 'HEAD')
+    if ($symRes.ExitCode -ne 0) {
+        Write-SyncLog 'SKIP: Detached HEAD detected. Check out a branch before syncing.'
+        return
+    }
+
     $statusRes = Invoke-GitCapture -GitExe $git -GitArgs @('status', '--porcelain')
     if ($statusRes.ExitCode -ne 0) {
         $msg = ($statusRes.Output | Out-String).Trim()
@@ -180,5 +193,7 @@ try {
     Write-SyncLog "Synced vault to GitHub ($stamp, $ahead commit(s) pushed)."
 } finally {
     Pop-Location
-    [Console]::OutputEncoding = $prevEncoding
+    if ($null -ne $prevEncoding) {
+        try { [Console]::OutputEncoding = $prevEncoding } catch {}
+    }
 }

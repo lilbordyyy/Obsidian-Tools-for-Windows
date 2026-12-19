@@ -39,7 +39,7 @@ try {
         throw "Input file not found: $InputPath"
     }
 
-    $resolved = (Resolve-Path -LiteralPath $InputPath).Path
+    $resolved = (Resolve-Path -LiteralPath $InputPath).ProviderPath
     $parentDir = Split-Path -Path $resolved -Parent
     $baseName = [System.IO.Path]::GetFileNameWithoutExtension($resolved)
     $outputPath = Join-Path $parentDir "$baseName.md"
@@ -52,10 +52,17 @@ try {
     }
 
     $env:PYTHONUTF8 = '1'
-    $errOutput = & $markitdown $resolved -o $outputPath 2>&1
-    if ($LASTEXITCODE -ne 0) {
+    $prevErr = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $errOutput = & $markitdown $resolved -o $outputPath 2>&1
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevErr
+    }
+    if ($exitCode -ne 0) {
         $detail = ($errOutput | Out-String).Trim()
-        throw "markitdown failed (exit code $LASTEXITCODE).`n$detail"
+        throw "markitdown failed (exit code $exitCode).`n$detail"
     }
 } catch {
     Show-ErrorPopup $_.Exception.Message

@@ -55,7 +55,13 @@ while ($true) {
                         throw 'Interval must be a whole number between 1 and 168.'
                     }
                 }
-                & (Join-Path $PSScriptRoot 'obsidian-github-sync\install-hourly-task.ps1') -VaultPath $vaultPath -TaskName $taskName -IntervalHours $interval
+                $branchRaw = Read-Host 'Git branch (press Enter for main)'
+                $branch = if ($branchRaw -and $branchRaw.Trim()) { $branchRaw.Trim() } else { 'main' }
+                $remoteRaw = Read-Host 'Git remote (press Enter for origin)'
+                $remote = if ($remoteRaw -and $remoteRaw.Trim()) { $remoteRaw.Trim() } else { 'origin' }
+                $hideRaw = Read-Host 'Hide note filenames from commit messages? (y/N)'
+                $noFilenames = ($hideRaw -match '^[Yy]')
+                & (Join-Path $PSScriptRoot 'obsidian-github-sync\install-hourly-task.ps1') -VaultPath $vaultPath -TaskName $taskName -IntervalHours $interval -Branch $branch -Remote $remote -NoFilenames:$noFilenames
             }
         }
         '4' {

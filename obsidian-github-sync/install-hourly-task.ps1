@@ -30,11 +30,13 @@ if (-not (Test-Path -LiteralPath $syncScript)) {
     throw "sync-vault-github.ps1 not found at $syncScript"
 }
 
-$cleanVault = $VaultPath.Trim().Trim('"').TrimEnd('\', '/')
+$cleanVault = $VaultPath.Trim().Trim('"')
+if ($cleanVault -notmatch '^[A-Za-z]:\\$') { $cleanVault = $cleanVault.TrimEnd('\', '/') }
 if (-not (Test-Path -LiteralPath $cleanVault -PathType Container)) {
     throw "Vault folder not found: $cleanVault"
 }
-$resolvedVault = (Resolve-Path -LiteralPath $cleanVault).Path.TrimEnd('\', '/')
+$resolvedVault = (Resolve-Path -LiteralPath $cleanVault).ProviderPath
+if ($resolvedVault -notmatch '^[A-Za-z]:\\$') { $resolvedVault = $resolvedVault.TrimEnd('\', '/') }
 if (-not (Test-Path -LiteralPath (Join-Path $resolvedVault '.git'))) {
     throw "Git repository not found at: $resolvedVault. Run 'git init -b main' and add an 'origin' remote first."
 }
@@ -44,13 +46,16 @@ Push-Location -LiteralPath $resolvedVault
 try {
     $prevErr = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    $remoteUrl = (& $git remote get-url origin 2>$null | Out-String).Trim()
+    $remoteUrl = (& $git remote get-url $Remote 2>$null | Out-String).Trim()
     $userName = (& $git config user.name 2>$null | Out-String).Trim()
     $userEmail = (& $git config user.email 2>$null | Out-String).Trim()
     $ErrorActionPreference = $prevErr
 
     if (-not $remoteUrl) {
-        throw "No 'origin' remote configured in $resolvedVault. Add one with: git remote add origin <repo-url>"
+        throw "No '$Remote' remote configured in $resolvedVault. Add one with: git remote add $Remote <repo-url>"
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $resolvedVault '.gitignore') -PathType Leaf)) {
+        Write-Warning "No .gitignore found in $resolvedVault. Add one before syncing so plugin data.json / .env / .trash/ are not pushed to GitHub."
     }
     if (-not $userName -or -not $userEmail) {
         Write-Warning "Git identity is missing (user.name/user.email). Commits will fail until you run:`n  git config --global user.name `"Your Name`"`n  git config --global user.email `"you@users.noreply.github.com`""

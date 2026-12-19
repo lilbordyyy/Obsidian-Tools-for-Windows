@@ -15,6 +15,8 @@ A small set of PowerShell scripts I use to manage Obsidian on Windows without ad
 
 ## Quick Start
 
+Put this repo in a **permanent folder** (for example `C:\Tools\Obsidian-Tools-for-Windows`) before running `setup.ps1`, because Explorer and Task Scheduler point directly to the scripts inside it.
+
 ```powershell
 git clone https://github.com/lilbordyyy/Obsidian-Tools-for-Windows.git
 cd Obsidian-Tools-for-Windows
