@@ -1,6 +1,6 @@
 # Vault Health Check
 
-Zero-token PowerShell health check for any local Obsidian vault (with optional Git and backup checks).
+Quick PowerShell check for any local Obsidian vault. Runs locally with no plugins or APIs.
 
 ## Checks
 - `.obsidian/**/*.json` syntax validity
