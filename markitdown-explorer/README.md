@@ -14,6 +14,10 @@ Run from PowerShell (registers keys under `HKCU:\Software\Classes\SystemFileAsso
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install-context-menu.ps1
 ```
+If `markitdown` is not installed yet, the installer asks to install `uv` + `markitdown` automatically. Pass `-AutoInstall` to skip the prompt:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-context-menu.ps1 -AutoInstall
+```
 
 ## Usage
 1. On Windows 11, press **Shift + Right-click** (or **Right-click → Show more options**) on a `.pdf`, `.docx`, `.pptx`, or `.xlsx` file.

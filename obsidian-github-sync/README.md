@@ -31,3 +31,8 @@ powershell -ExecutionPolicy Bypass -File .\sync-vault-github.ps1 -VaultPath "C:\
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install-hourly-task.ps1 -VaultPath "C:\path\to\YourVault" -TaskName "ObsidianVaultGitSync" -IntervalHours 1
 ```
+
+## Uninstall
+```powershell
+powershell -ExecutionPolicy Bypass -File .\uninstall-hourly-task.ps1 -TaskName "ObsidianVaultGitSync"
+```
