@@ -2,16 +2,34 @@
 
 PowerShell script and Task Scheduler setup to back up a local Obsidian vault to GitHub every hour.
 
-## Features
-- Commits only when files actually change (no empty commits)
-- Tags commits with up to 4 changed filenames (`Vault sync DD-MM-YYYY HH:mm - note1.md, note2.md`)
+## What It Does
+- Commits only when files change (no empty commits)
+- Tags commits with up to 4 changed filenames (or pass `-NoFilenames` to hide note titles)
 - Pulls cleanly (`--ff-only`) when local edits are clean
-- Auto-pushes queued offline commits on the next online run
+- Skips syncing if a merge, rebase, or `.git/index.lock` is active
+- Pushes queued offline commits on the next online run
+- Writes logs to `%LOCALAPPDATA%\ObsidianVaultGitSync\sync.log`
+
+## Before You Start (First-Time Git Setup)
+1. Install [Git for Windows](https://git-scm.com/download/win) and make sure your **GitHub repo is set to Private**.
+2. Set your Git identity once (use your GitHub noreply email to keep your real email private):
+   ```powershell
+   git config --global user.name "Your Name"
+   git config --global user.email "your-id+username@users.noreply.github.com"
+   ```
+3. Inside your vault folder, create the Git repo and connect it to GitHub:
+   ```powershell
+   cd "C:\path\to\YourVault"
+   git init -b main
+   git remote add origin https://github.com/YOUR_USER/YOUR_PRIVATE_REPO.git
+   ```
 
 ## Recommended `.gitignore` for Your Vault
+Check any community plugin's `data.json` before committing. Some plugins store API keys or tokens there.
 ```gitignore
 .obsidian/workspace.json
 .obsidian/workspace-mobile.json
+.obsidian/plugins/*/data.json
 .trash/
 .env
 .env.*
@@ -24,15 +42,22 @@ desktop.ini
 
 ## Run Manually
 ```powershell
+cd obsidian-github-sync
 powershell -ExecutionPolicy Bypass -File .\sync-vault-github.ps1 -VaultPath "C:\path\to\YourVault"
 ```
 
 ## Install Hourly Scheduled Task
+Requires Windows 10 or 11. Run from inside `obsidian-github-sync\`:
 ```powershell
+cd obsidian-github-sync
 powershell -ExecutionPolicy Bypass -File .\install-hourly-task.ps1 -VaultPath "C:\path\to\YourVault" -TaskName "ObsidianVaultGitSync" -IntervalHours 1
 ```
+Pass `-NoFilenames` if you do not want note filenames in commit messages.
+
+> Do not move or delete this folder after installing, since Task Scheduler points directly to `sync-vault-github.ps1`.
 
 ## Uninstall
 ```powershell
+cd obsidian-github-sync
 powershell -ExecutionPolicy Bypass -File .\uninstall-hourly-task.ps1 -TaskName "ObsidianVaultGitSync"
 ```

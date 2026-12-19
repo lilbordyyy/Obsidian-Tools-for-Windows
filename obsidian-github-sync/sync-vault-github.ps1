@@ -2,72 +2,182 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$VaultPath,
     [string]$Branch = 'main',
-    [string]$Remote = 'origin'
+    [string]$Remote = 'origin',
+    [switch]$NoFilenames,
+    [string]$LogPath = (Join-Path $env:LOCALAPPDATA 'ObsidianVaultGitSync\sync.log')
 )
 
 $ErrorActionPreference = 'Stop'
 
-$git = if (Test-Path 'C:\Program Files\Git\cmd\git.exe') { 'C:\Program Files\Git\cmd\git.exe' } else { 'git' }
-
-if (-not (Test-Path (Join-Path $VaultPath '.git'))) {
-    throw "Git repository not found at: $VaultPath"
+function Write-SyncLog {
+    param([string]$Message)
+    $line = "[$(Get-Date -Format 'dd-MM-yyyy HH:mm:ss')] $Message"
+    Write-Output $line
+    if ($LogPath) {
+        try {
+            $logDir = Split-Path -Path $LogPath -Parent
+            if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
+                New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+            }
+            Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8
+        } catch {
+            # Do not fail sync if logging cannot write
+        }
+    }
 }
 
-Push-Location $VaultPath
-try {
-    # Pull remote updates only when the working tree is clean
-    $status = @(& $git status --porcelain | Where-Object { $_ })
-    if ($status.Count -eq 0) {
-        $beforeHead = (& $git rev-parse HEAD 2>$null)
-        $prevErr = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        & $git pull --ff-only $Remote $Branch --quiet 2>&1 | Out-Null
-        $pullExit = $LASTEXITCODE
+function Find-Git {
+    $candidates = @(
+        'C:\Program Files\Git\cmd\git.exe',
+        'C:\Program Files (x86)\Git\cmd\git.exe',
+        (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd\git.exe')
+    )
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path -LiteralPath $c)) { return $c }
+    }
+    $cmd = Get-Command git -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    throw 'Git not found. Install Git for Windows from https://git-scm.com/download/win'
+}
+
+function Invoke-GitCapture {
+    param([string]$GitExe, [string[]]$GitArgs)
+    $prevErr = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & $GitExe @GitArgs 2>&1
+        return [PSCustomObject]@{
+            ExitCode = $LASTEXITCODE
+            Output   = $output
+        }
+    } finally {
         $ErrorActionPreference = $prevErr
-        if ($pullExit -eq 0) {
-            $afterHead = (& $git rev-parse HEAD 2>$null)
+    }
+}
+
+$git = Find-Git
+
+$cleanVault = $VaultPath.Trim().Trim('"').TrimEnd('\', '/')
+if (-not (Test-Path -LiteralPath $cleanVault -PathType Container)) {
+    Write-SyncLog "ERROR: Vault folder not found: $cleanVault"
+    throw "Vault folder not found: $cleanVault"
+}
+
+$resolvedVault = (Resolve-Path -LiteralPath $cleanVault).Path.TrimEnd('\', '/')
+$gitDir = Join-Path $resolvedVault '.git'
+if (-not (Test-Path -LiteralPath $gitDir)) {
+    Write-SyncLog "ERROR: Git repository not found at: $resolvedVault"
+    throw "Git repository not found at: $resolvedVault"
+}
+
+# Abort safely if a merge, rebase, or lock file is active
+foreach ($stateFile in @('MERGE_HEAD', 'REBASE_HEAD', 'CHERRY_PICK_HEAD', 'index.lock')) {
+    if (Test-Path -LiteralPath (Join-Path $gitDir $stateFile)) {
+        Write-SyncLog "SKIP: Active Git state ($stateFile) detected. Resolve it manually before syncing."
+        return
+    }
+}
+
+$prevEncoding = [Console]::OutputEncoding
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+Push-Location -LiteralPath $resolvedVault
+try {
+    $statusRes = Invoke-GitCapture -GitExe $git -GitArgs @('status', '--porcelain')
+    if ($statusRes.ExitCode -ne 0) {
+        $msg = ($statusRes.Output | Out-String).Trim()
+        Write-SyncLog "ERROR: git status failed: $msg"
+        throw "git status failed with exit code $($statusRes.ExitCode)"
+    }
+
+    $statusLines = @($statusRes.Output | Where-Object { $_ -and ($_ -is [string] -or $_.ToString().Trim()) })
+    $curBranchRes = Invoke-GitCapture -GitExe $git -GitArgs @('branch', '--show-current')
+    $activeBranch = if ($curBranchRes.ExitCode -eq 0 -and $curBranchRes.Output) {
+        ($curBranchRes.Output | Out-String).Trim()
+    } else {
+        $Branch
+    }
+    if ($activeBranch -and $activeBranch -ne $Branch) {
+        Write-SyncLog "WARN: Active branch is '$activeBranch' (expected '$Branch'). Using '$activeBranch'."
+        $Branch = $activeBranch
+    }
+
+    # Pull remote updates only when the working tree is clean and HEAD exists
+    $headRes = Invoke-GitCapture -GitExe $git -GitArgs @('rev-parse', 'HEAD')
+    $hasHead = ($headRes.ExitCode -eq 0)
+    if ($statusLines.Count -eq 0 -and $hasHead) {
+        $beforeHead = ($headRes.Output | Out-String).Trim()
+        $pullRes = Invoke-GitCapture -GitExe $git -GitArgs @('pull', '--ff-only', $Remote, $Branch, '--quiet')
+        if ($pullRes.ExitCode -eq 0) {
+            $afterRes = Invoke-GitCapture -GitExe $git -GitArgs @('rev-parse', 'HEAD')
+            $afterHead = if ($afterRes.ExitCode -eq 0) { ($afterRes.Output | Out-String).Trim() } else { '' }
             if ($beforeHead -and $afterHead -and ($beforeHead -ne $afterHead)) {
-                Write-Output "Pulled remote vault updates ($($beforeHead.Substring(0,7)) -> $($afterHead.Substring(0,7)))."
+                Write-SyncLog "Pulled remote updates ($($beforeHead.Substring(0,7)) -> $($afterHead.Substring(0,7)))."
             }
         } else {
-            Write-Output "Skipped fast-forward pull (offline or diverged); continuing."
+            Write-SyncLog "Skipped fast-forward pull (offline, no upstream, or diverged); continuing."
         }
     }
 
-    & $git add -A
-    $changed = @(& $git -c core.quotepath=false diff --cached --name-only | Where-Object { $_ })
+    $addRes = Invoke-GitCapture -GitExe $git -GitArgs @('add', '-A')
+    if ($addRes.ExitCode -ne 0) {
+        $msg = ($addRes.Output | Out-String).Trim()
+        Write-SyncLog "ERROR: git add -A failed: $msg"
+        throw "git add -A failed with exit code $($addRes.ExitCode)"
+    }
+
+    $diffRes = Invoke-GitCapture -GitExe $git -GitArgs @('-c', 'core.quotepath=false', 'diff', '--cached', '--name-only')
+    $changed = @()
+    if ($diffRes.ExitCode -eq 0) {
+        $changed = @($diffRes.Output | Where-Object { $_ -and $_.ToString().Trim() } | ForEach-Object { $_.ToString().Trim() })
+    }
 
     $stamp = Get-Date -Format 'dd-MM-yyyy HH:mm'
     if ($changed.Count -gt 0) {
-        $names = @($changed | ForEach-Object { Split-Path $_ -Leaf } | Select-Object -Unique)
-        $shown = $names | Select-Object -First 4
-        $summary = $shown -join ', '
-        if ($names.Count -gt 4) {
-            $summary += ", +$($names.Count - 4) more"
+        if ($NoFilenames) {
+            $commitMsg = "Vault sync $stamp ($($changed.Count) file(s))"
+        } else {
+            $names = @($changed | ForEach-Object { Split-Path $_ -Leaf } | Select-Object -Unique)
+            $shown = $names | Select-Object -First 4
+            $summary = $shown -join ', '
+            if ($names.Count -gt 4) {
+                $summary += ", +$($names.Count - 4) more"
+            }
+            $commitMsg = "Vault sync $stamp - $summary"
         }
 
-        & $git commit -m "Vault sync $stamp - $summary"
-        if ($LASTEXITCODE -ne 0) { throw "git commit failed with exit code $LASTEXITCODE" }
+        $commitRes = Invoke-GitCapture -GitExe $git -GitArgs @('commit', '-m', $commitMsg)
+        if ($commitRes.ExitCode -ne 0) {
+            $msg = ($commitRes.Output | Out-String).Trim()
+            Write-SyncLog "ERROR: git commit failed: $msg"
+            throw "git commit failed with exit code $($commitRes.ExitCode)"
+        }
     }
 
-    $aheadRaw = & $git rev-list --count '@{u}..HEAD' 2>$null
-    $ahead = if ($LASTEXITCODE -eq 0 -and $aheadRaw) {
-        [int]$aheadRaw
+    $aheadRes = Invoke-GitCapture -GitExe $git -GitArgs @('rev-list', '--count', '@{u}..HEAD')
+    $ahead = if ($aheadRes.ExitCode -eq 0 -and ($aheadRes.Output | Out-String).Trim() -match '^\d+$') {
+        [int](($aheadRes.Output | Out-String).Trim())
     } elseif ($changed.Count -gt 0) {
         1
     } else {
-        0
+        # Check if HEAD exists and has no upstream yet
+        $hasHeadNow = (Invoke-GitCapture -GitExe $git -GitArgs @('rev-parse', 'HEAD')).ExitCode -eq 0
+        if ($hasHeadNow -and $aheadRes.ExitCode -ne 0) { 1 } else { 0 }
     }
 
     if ($ahead -eq 0) {
-        Write-Output "No vault changes to sync."
+        Write-SyncLog 'No vault changes to sync.'
         return
     }
 
-    & $git push -u $Remote $Branch
-    if ($LASTEXITCODE -ne 0) { throw "git push failed with exit code $LASTEXITCODE" }
-    Write-Output "Synced vault to GitHub ($stamp, $ahead commit(s) pushed)."
-}
-finally {
+    $pushRes = Invoke-GitCapture -GitExe $git -GitArgs @('push', '-u', $Remote, $Branch)
+    if ($pushRes.ExitCode -ne 0) {
+        $msg = ($pushRes.Output | Out-String).Trim()
+        Write-SyncLog "ERROR: git push failed: $msg"
+        throw "git push failed with exit code $($pushRes.ExitCode)"
+    }
+    Write-SyncLog "Synced vault to GitHub ($stamp, $ahead commit(s) pushed)."
+} finally {
     Pop-Location
+    [Console]::OutputEncoding = $prevEncoding
 }

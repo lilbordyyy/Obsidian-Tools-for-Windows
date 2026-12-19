@@ -2,23 +2,68 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$VaultPath,
     [string]$TaskName = 'ObsidianVaultGitSync',
-    [int]$IntervalHours = 1
+    [ValidateRange(1, 168)]
+    [int]$IntervalHours = 1,
+    [switch]$NoFilenames
 )
 
 $ErrorActionPreference = 'Stop'
 
-$syncScript = Join-Path $PSScriptRoot 'sync-vault-github.ps1'
-if (-not (Test-Path $syncScript)) {
-    throw "sync-vault-github.ps1 not found at $syncScript"
-}
-if (-not (Test-Path (Join-Path $VaultPath '.git'))) {
-    throw "Git repository not found at: $VaultPath"
+function Find-Git {
+    $candidates = @(
+        'C:\Program Files\Git\cmd\git.exe',
+        'C:\Program Files (x86)\Git\cmd\git.exe',
+        (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd\git.exe')
+    )
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path -LiteralPath $c)) { return $c }
+    }
+    $cmd = Get-Command git -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    throw 'Git not found. Install Git for Windows from https://git-scm.com/download/win'
 }
 
-$argLine = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$syncScript`" -VaultPath `"$VaultPath`""
+$syncScript = Join-Path $PSScriptRoot 'sync-vault-github.ps1'
+if (-not (Test-Path -LiteralPath $syncScript)) {
+    throw "sync-vault-github.ps1 not found at $syncScript"
+}
+
+$cleanVault = $VaultPath.Trim().Trim('"').TrimEnd('\', '/')
+if (-not (Test-Path -LiteralPath $cleanVault -PathType Container)) {
+    throw "Vault folder not found: $cleanVault"
+}
+$resolvedVault = (Resolve-Path -LiteralPath $cleanVault).Path.TrimEnd('\', '/')
+if (-not (Test-Path -LiteralPath (Join-Path $resolvedVault '.git'))) {
+    throw "Git repository not found at: $resolvedVault. Run 'git init -b main' and add an 'origin' remote first."
+}
+
+$git = Find-Git
+Push-Location -LiteralPath $resolvedVault
+try {
+    $prevErr = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $remoteUrl = (& $git remote get-url origin 2>$null | Out-String).Trim()
+    $userName = (& $git config user.name 2>$null | Out-String).Trim()
+    $userEmail = (& $git config user.email 2>$null | Out-String).Trim()
+    $ErrorActionPreference = $prevErr
+
+    if (-not $remoteUrl) {
+        throw "No 'origin' remote configured in $resolvedVault. Add one with: git remote add origin <repo-url>"
+    }
+    if (-not $userName -or -not $userEmail) {
+        Write-Warning "Git identity is missing (user.name/user.email). Commits will fail until you run:`n  git config --global user.name `"Your Name`"`n  git config --global user.email `"you@users.noreply.github.com`""
+    }
+} finally {
+    Pop-Location
+}
+
+$extraFlag = if ($NoFilenames) { ' -NoFilenames' } else { '' }
+$argLine = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$syncScript`" -VaultPath `"$resolvedVault`"$extraFlag"
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argLine
-$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Hours $IntervalHours)
+$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Hours $IntervalHours)
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
-Write-Output "Registered '$TaskName' to sync '$VaultPath' every $IntervalHours hour(s)."
+Write-Output "Registered '$TaskName' to sync '$resolvedVault' every $IntervalHours hour(s)."
+Write-Output "Logs: $env:LOCALAPPDATA\ObsidianVaultGitSync\sync.log"
+Write-Output 'Note: Do not move or delete this folder after installing, or run uninstall-hourly-task.ps1 first.'

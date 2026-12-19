@@ -9,6 +9,13 @@ function Invoke-Safe {
     }
 }
 
+function Read-CleanPath {
+    param([string]$Prompt)
+    $raw = Read-Host $Prompt
+    if ($null -eq $raw) { return '' }
+    return $raw.Trim().Trim('"', "'").TrimEnd('\', '/')
+}
+
 while ($true) {
     Write-Host ''
     Write-Host '=== Obsidian Tools for Windows ==='
@@ -19,6 +26,10 @@ while ($true) {
     Write-Host '5. Run Vault Health Check'
     Write-Host '0. Exit'
     $choice = Read-Host 'Select an option (0-5)'
+    if ($null -eq $choice) {
+        Write-Host 'Goodbye.'
+        return
+    }
 
     switch ($choice.Trim()) {
         '1' {
@@ -33,25 +44,30 @@ while ($true) {
         }
         '3' {
             Invoke-Safe {
-                $vaultPath = (Read-Host 'Enter full path to your Git-initialized Obsidian vault').Trim('"')
+                $vaultPath = Read-CleanPath 'Enter full path to your Git-initialized Obsidian vault'
                 if (-not $vaultPath) { throw 'Vault path cannot be empty.' }
-                $taskName = Read-Host 'Task name (press Enter for ObsidianVaultGitSync)'
-                if (-not $taskName) { $taskName = 'ObsidianVaultGitSync' }
-                $intervalRaw = Read-Host 'Sync interval in hours (press Enter for 1)'
-                $interval = if ($intervalRaw) { [int]$intervalRaw } else { 1 }
+                $taskNameRaw = Read-Host 'Task name (press Enter for ObsidianVaultGitSync)'
+                $taskName = if ($taskNameRaw -and $taskNameRaw.Trim()) { $taskNameRaw.Trim() } else { 'ObsidianVaultGitSync' }
+                $intervalRaw = Read-Host 'Sync interval in hours (1-168, press Enter for 1)'
+                $interval = 1
+                if ($intervalRaw -and $intervalRaw.Trim()) {
+                    if (-not [int]::TryParse($intervalRaw.Trim(), [ref]$interval) -or $interval -lt 1 -or $interval -gt 168) {
+                        throw 'Interval must be a whole number between 1 and 168.'
+                    }
+                }
                 & (Join-Path $PSScriptRoot 'obsidian-github-sync\install-hourly-task.ps1') -VaultPath $vaultPath -TaskName $taskName -IntervalHours $interval
             }
         }
         '4' {
             Invoke-Safe {
-                $taskName = Read-Host 'Task name to remove (press Enter for ObsidianVaultGitSync)'
-                if (-not $taskName) { $taskName = 'ObsidianVaultGitSync' }
+                $taskNameRaw = Read-Host 'Task name to remove (press Enter for ObsidianVaultGitSync)'
+                $taskName = if ($taskNameRaw -and $taskNameRaw.Trim()) { $taskNameRaw.Trim() } else { 'ObsidianVaultGitSync' }
                 & (Join-Path $PSScriptRoot 'obsidian-github-sync\uninstall-hourly-task.ps1') -TaskName $taskName
             }
         }
         '5' {
             Invoke-Safe {
-                $vaultPath = (Read-Host 'Enter full path to your Obsidian vault').Trim('"')
+                $vaultPath = Read-CleanPath 'Enter full path to your Obsidian vault'
                 if (-not $vaultPath) { throw 'Vault path cannot be empty.' }
                 & (Join-Path $PSScriptRoot 'vault-health-check\Test-VaultHealth.ps1') -VaultPath $vaultPath
             }
