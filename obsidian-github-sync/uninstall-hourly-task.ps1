@@ -4,9 +4,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-if ($task) {
-    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+$tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -eq $TaskName })
+if ($tasks.Count -gt 0) {
+    $tasks | ForEach-Object {
+        Unregister-ScheduledTask -InputObject $_ -Confirm:$false
+    }
     Write-Output "Removed scheduled task '$TaskName'."
 } else {
     Write-Output "Scheduled task '$TaskName' not found."

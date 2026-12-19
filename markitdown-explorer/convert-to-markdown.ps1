@@ -21,12 +21,14 @@ function Show-ErrorPopup {
 }
 
 try {
+    $cmd = Get-Command markitdown -ErrorAction SilentlyContinue
     $localBin = Join-Path $env:USERPROFILE '.local\bin\markitdown.exe'
-    $markitdown = if (Test-Path -LiteralPath $localBin) {
+    $markitdown = if ($cmd) {
+        $cmd.Source
+    } elseif (Test-Path -LiteralPath $localBin) {
         $localBin
     } else {
-        $cmd = Get-Command markitdown -ErrorAction SilentlyContinue
-        if ($cmd) { $cmd.Source } else { $null }
+        $null
     }
 
     if (-not $markitdown) {
@@ -49,6 +51,7 @@ try {
         $counter++
     }
 
+    $env:PYTHONUTF8 = '1'
     $errOutput = & $markitdown $resolved -o $outputPath 2>&1
     if ($LASTEXITCODE -ne 0) {
         $detail = ($errOutput | Out-String).Trim()

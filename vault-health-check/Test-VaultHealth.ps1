@@ -66,7 +66,7 @@ if (Test-Path -LiteralPath $obsidianDir -PathType Container) {
     foreach ($jf in $jsonFiles) {
         $raw = Get-Content -LiteralPath $jf.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
         if ($null -eq $raw -or -not (Test-JsonText -RawText $raw)) {
-            $badJson += $jf.Name
+            $badJson += $jf.FullName.Substring($vaultRoot.Length).TrimStart('\', '/')
         }
     }
     if ($badJson.Count -eq 0) {
