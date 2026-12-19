@@ -16,11 +16,21 @@ if (-not (Test-Path (Join-Path $VaultPath '.git'))) {
 Push-Location $VaultPath
 try {
     # Pull remote updates only when the working tree is clean
-    $dirty = & $git status --porcelain
-    if (-not $dirty) {
-        & $git fetch $Remote $Branch 2>$null
-        if ($LASTEXITCODE -eq 0) {
-            & $git merge --ff-only "$Remote/$Branch" 2>$null
+    $status = @(& $git status --porcelain | Where-Object { $_ })
+    if ($status.Count -eq 0) {
+        $beforeHead = (& $git rev-parse HEAD 2>$null)
+        $prevErr = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        & $git pull --ff-only $Remote $Branch --quiet 2>&1 | Out-Null
+        $pullExit = $LASTEXITCODE
+        $ErrorActionPreference = $prevErr
+        if ($pullExit -eq 0) {
+            $afterHead = (& $git rev-parse HEAD 2>$null)
+            if ($beforeHead -and $afterHead -and ($beforeHead -ne $afterHead)) {
+                Write-Output "Pulled remote vault updates ($($beforeHead.Substring(0,7)) -> $($afterHead.Substring(0,7)))."
+            }
+        } else {
+            Write-Output "Skipped fast-forward pull (offline or diverged); continuing."
         }
     }
 
