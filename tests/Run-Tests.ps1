@@ -102,7 +102,7 @@ try {
         $vault = Join-Path $tempRoot 'vault-ok'
         Write-Utf8NoBom (Join-Path $vault '.obsidian\app.json') '{"strictLineBreaks":false}'
         $homeContent = @'
-Links: [[Sub/DeepNote]] [[DeepNote\|Alias]] [[image.png]] [[Note#Heading]]
+Links: [[Sub/DeepNote]] [[DeepNote\|Alias]] [[image.png]] [[Note#Heading]] [[{{date:MM-YYYY}}]] [[<% tp.date.now() %>]]
 ```md
 [[IgnoredInFence]]
 ```

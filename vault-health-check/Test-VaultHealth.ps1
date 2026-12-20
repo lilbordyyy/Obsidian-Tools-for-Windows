@@ -175,7 +175,7 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
             $target = ($rawLink -split '\|', 2)[0].TrimEnd('\')
             $target = ($target -split '#', 2)[0].Trim().Replace('\', '/')
             $target = ($target -replace '^(\./)+', '').TrimStart('/')
-            if (-not $target -or $target -match '^https?://') { continue }
+            if (-not $target -or $target -match '^https?://' -or $target -match '\{\{.*\}\}' -or $target -match '<%.*%>') { continue }
 
             $checkedLinks++
             $targetLower = $target.ToLowerInvariant()
