@@ -1,12 +1,17 @@
 param(
     [Parameter(Mandatory = $true)]
-    [string]$InputPath
+    [string]$InputPath,
+    [switch]$NoPopup
 )
 
 $ErrorActionPreference = 'Stop'
 
 function Show-ErrorPopup {
     param([string]$Message)
+    if ($NoPopup) {
+        Write-Error $Message
+        return
+    }
     try {
         Add-Type -AssemblyName System.Windows.Forms
         [void][System.Windows.Forms.MessageBox]::Show(
@@ -61,6 +66,9 @@ try {
         $ErrorActionPreference = $prevErr
     }
     if ($exitCode -ne 0) {
+        if (Test-Path -LiteralPath $outputPath -PathType Leaf) {
+            Remove-Item -LiteralPath $outputPath -Force -ErrorAction SilentlyContinue
+        }
         $detail = ($errOutput | Out-String).Trim()
         throw "markitdown failed (exit code $exitCode).`n$detail"
     }

@@ -65,7 +65,9 @@ try {
 }
 
 $extraFlag = if ($NoFilenames) { ' -NoFilenames' } else { '' }
-$argLine = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$syncScript`" -VaultPath `"$resolvedVault`" -Branch `"$Branch`" -Remote `"$Remote`"$extraFlag"
+# Escape trailing backslash (e.g. drive root D:\) so it does not escape the closing quote in powershell.exe args
+$cliVault = if ($resolvedVault.EndsWith('\')) { "$resolvedVault\" } else { $resolvedVault }
+$argLine = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$syncScript`" -VaultPath `"$cliVault`" -Branch `"$Branch`" -Remote `"$Remote`"$extraFlag"
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argLine
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Hours $IntervalHours)
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10)

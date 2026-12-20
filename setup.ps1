@@ -13,7 +13,11 @@ function Read-CleanPath {
     param([string]$Prompt)
     $raw = Read-Host $Prompt
     if ($null -eq $raw) { return '' }
-    return $raw.Trim().Trim('"', "'").TrimEnd('\', '/')
+    $cleaned = $raw.Trim().Trim('"', "'")
+    if ($cleaned -match '^[A-Za-z]:[/\\]?$') {
+        return ($cleaned.Substring(0, 2) + '\')
+    }
+    return $cleaned.TrimEnd('\', '/')
 }
 
 while ($true) {
