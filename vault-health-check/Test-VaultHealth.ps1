@@ -132,11 +132,21 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
     }
 
     $baseToKeys = @{}
+    $suffixToKeys = @{}
     foreach ($n in $noteMeta) {
         if (-not $baseToKeys.ContainsKey($n.BaseNoExt)) {
             $baseToKeys[$n.BaseNoExt] = @()
         }
         $baseToKeys[$n.BaseNoExt] += $n.RelNoExt
+
+        $parts = $n.RelNoExt -split '/'
+        for ($i = 1; $i -lt $parts.Length; $i++) {
+            $suffix = ($parts[$i..($parts.Length - 1)]) -join '/'
+            if (-not $suffixToKeys.ContainsKey($suffix)) {
+                $suffixToKeys[$suffix] = @()
+            }
+            $suffixToKeys[$suffix] += $n.RelNoExt
+        }
     }
 
     $checkedLinks = 0
@@ -179,6 +189,10 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
             } else {
                 if ($incoming.ContainsKey($targetNoExt)) {
                     if ($targetNoExt -ne $n.RelNoExt) { $incoming[$targetNoExt]++ }
+                } elseif ($suffixToKeys.ContainsKey($targetNoExt)) {
+                    foreach ($k in $suffixToKeys[$targetNoExt]) {
+                        if ($k -ne $n.RelNoExt) { $incoming[$k]++ }
+                    }
                 } elseif ($baseToKeys.ContainsKey($targetNoExt)) {
                     foreach ($k in $baseToKeys[$targetNoExt]) {
                         if ($k -ne $n.RelNoExt) { $incoming[$k]++ }
@@ -203,6 +217,7 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
         $excludeRoot = @('readme.md', 'index.md', 'home.md')
         if ($IndexFile) {
             $normIdx = ($IndexFile.Replace('\', '/') -replace '^(\./)+', '').TrimStart('/').ToLowerInvariant()
+            if (-not $normIdx.EndsWith('.md')) { $normIdx += '.md' }
             $excludeRoot += $normIdx
         }
         $orphans = @()
@@ -242,6 +257,7 @@ if ($largeFiles.Count -eq 0) {
 # 5. Optional index line count
 if ($IndexFile) {
     $normIdxPath = ($IndexFile.Replace('\', '/') -replace '^(\./)+', '').TrimStart('/')
+    if (-not $normIdxPath.EndsWith('.md', [System.StringComparison]::OrdinalIgnoreCase)) { $normIdxPath += '.md' }
     $idxPath = Join-Path $vaultRoot $normIdxPath
     if (Test-Path -LiteralPath $idxPath -PathType Leaf) {
         $lines = @(Get-Content -LiteralPath $idxPath -Encoding UTF8).Count

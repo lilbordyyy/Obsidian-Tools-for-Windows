@@ -75,8 +75,8 @@ foreach ($rawExt in $Extensions) {
     $shellKey = "HKCU:\Software\Classes\SystemFileAssociations\$ext\shell\MarkItDown"
     $cmdKey = "$shellKey\command"
     New-Item -Path $cmdKey -Force | Out-Null
-    Set-ItemProperty -Path $shellKey -Name '(Default)' -Value 'Convert to Markdown (MarkItDown)'
-    Set-ItemProperty -Path $cmdKey -Name '(Default)' -Value $cmdValue
+    Set-ItemProperty -LiteralPath $shellKey -Name '(Default)' -Value 'Convert to Markdown (MarkItDown)'
+    Set-ItemProperty -LiteralPath $cmdKey -Name '(Default)' -Value $cmdValue
     Write-Output "Registered context menu for $ext"
 }
 

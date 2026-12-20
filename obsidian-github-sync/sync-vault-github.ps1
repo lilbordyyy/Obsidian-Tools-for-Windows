@@ -104,7 +104,7 @@ try {
         throw "git status failed with exit code $($statusRes.ExitCode)"
     }
 
-    $statusLines = @($statusRes.Output | Where-Object { $_ -and ($_ -is [string] -or $_.ToString().Trim()) })
+    $statusLines = @($statusRes.Output | Where-Object { $null -ne $_ -and $_.ToString().Trim().Length -gt 0 })
     $curBranchRes = Invoke-GitCapture -GitExe $git -GitArgs @('branch', '--show-current')
     $activeBranch = if ($curBranchRes.ExitCode -eq 0 -and $curBranchRes.Output) {
         ($curBranchRes.Output | Out-String).Trim()

@@ -56,3 +56,11 @@ jobs:
             $errors | ForEach-Object { Write-Error $_ }
             exit 1
           }
+
+      - name: Run automated tests (PowerShell 7)
+        shell: pwsh
+        run: ./tests/Run-Tests.ps1
+
+      - name: Run automated tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./tests/Run-Tests.ps1
