@@ -304,6 +304,65 @@ exit /b 2
         $installText = Get-Content -LiteralPath $installTaskScript -Raw -Encoding UTF8
         Assert-Contains $installText '$cliVault' 'install-hourly-task.ps1 missing drive-root quote escaping'
     }
+
+    Invoke-Test 'Start-Setup.cmd launches setup.ps1 and exits cleanly on 0' {
+        $launcher = Join-Path $repoRoot 'Start-Setup.cmd'
+        Assert-True (Test-Path -LiteralPath $launcher -PathType Leaf) 'Start-Setup.cmd missing'
+        $prevNoPause = $env:OBSIDIAN_TOOLS_NO_PAUSE
+        $prevLauncher = $env:OBSIDIAN_TEST_LAUNCHER
+        try {
+            $env:OBSIDIAN_TOOLS_NO_PAUSE = '1'
+            $env:OBSIDIAN_TEST_LAUNCHER = $launcher
+            $out = ('0' | & cmd.exe /d /c 'call "%OBSIDIAN_TEST_LAUNCHER%"' 2>&1) | Out-String
+            $code = $LASTEXITCODE
+        } finally {
+            $env:OBSIDIAN_TOOLS_NO_PAUSE = $prevNoPause
+            $env:OBSIDIAN_TEST_LAUNCHER = $prevLauncher
+        }
+        Assert-True ($code -eq 0) "Expected exit 0, got $code. Output:`n$out"
+        Assert-Contains $out '=== Obsidian Tools for Windows ==='
+    }
+
+    Invoke-Test 'Start-Setup.cmd works from path with spaces, [brackets], and &' {
+        $specialDir = Join-Path $tempRoot 'obs [test] & launch'
+        New-Item -ItemType Directory -Force -Path $specialDir | Out-Null
+        Copy-Item -LiteralPath (Join-Path $repoRoot 'Start-Setup.cmd') -Destination (Join-Path $specialDir 'Start-Setup.cmd')
+        Copy-Item -LiteralPath $setupScript -Destination (Join-Path $specialDir 'setup.ps1')
+        $launcher = Join-Path $specialDir 'Start-Setup.cmd'
+        $prevNoPause = $env:OBSIDIAN_TOOLS_NO_PAUSE
+        $prevLauncher = $env:OBSIDIAN_TEST_LAUNCHER
+        try {
+            $env:OBSIDIAN_TOOLS_NO_PAUSE = '1'
+            $env:OBSIDIAN_TEST_LAUNCHER = $launcher
+            $out = ('0' | & cmd.exe /d /c 'call "%OBSIDIAN_TEST_LAUNCHER%"' 2>&1) | Out-String
+            $code = $LASTEXITCODE
+        } finally {
+            $env:OBSIDIAN_TOOLS_NO_PAUSE = $prevNoPause
+            $env:OBSIDIAN_TEST_LAUNCHER = $prevLauncher
+        }
+        Assert-True ($code -eq 0) "Expected exit 0, got $code. Output:`n$out"
+        Assert-Contains $out '=== Obsidian Tools for Windows ==='
+    }
+
+    Invoke-Test 'Start-Setup.cmd exits 1 with extract message when setup.ps1 is missing' {
+        $emptyDir = Join-Path $tempRoot 'only-launcher'
+        New-Item -ItemType Directory -Force -Path $emptyDir | Out-Null
+        Copy-Item -LiteralPath (Join-Path $repoRoot 'Start-Setup.cmd') -Destination (Join-Path $emptyDir 'Start-Setup.cmd')
+        $launcher = Join-Path $emptyDir 'Start-Setup.cmd'
+        $prevNoPause = $env:OBSIDIAN_TOOLS_NO_PAUSE
+        $prevLauncher = $env:OBSIDIAN_TEST_LAUNCHER
+        try {
+            $env:OBSIDIAN_TOOLS_NO_PAUSE = '1'
+            $env:OBSIDIAN_TEST_LAUNCHER = $launcher
+            $out = (& cmd.exe /d /c 'call "%OBSIDIAN_TEST_LAUNCHER%"' 2>&1) | Out-String
+            $code = $LASTEXITCODE
+        } finally {
+            $env:OBSIDIAN_TOOLS_NO_PAUSE = $prevNoPause
+            $env:OBSIDIAN_TEST_LAUNCHER = $prevLauncher
+        }
+        Assert-True ($code -eq 1) "Expected exit 1, got $code. Output:`n$out"
+        Assert-Contains $out 'setup.ps1 was not found'
+    }
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
