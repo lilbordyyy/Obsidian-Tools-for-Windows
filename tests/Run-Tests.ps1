@@ -304,6 +304,15 @@ exit /b 2
         $installText = Get-Content -LiteralPath $installTaskScript -Raw -Encoding UTF8
         Assert-Contains $installText '$cliVault' 'install-hourly-task.ps1 missing drive-root quote escaping'
     }
+
+    Invoke-Test 'Start-Setup.cmd launches setup.ps1 and exits cleanly on 0' {
+        $launcher = Join-Path $repoRoot 'Start-Setup.cmd'
+        Assert-True (Test-Path -LiteralPath $launcher -PathType Leaf) 'Start-Setup.cmd missing'
+        $out = ('0' | & cmd.exe /c "`"$launcher`"" 2>&1) | Out-String
+        $code = $LASTEXITCODE
+        Assert-True ($code -eq 0) "Expected exit 0, got $code. Output:`n$out"
+        Assert-Contains $out '=== Obsidian Tools for Windows ==='
+    }
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

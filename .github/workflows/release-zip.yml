@@ -1,0 +1,48 @@
+name: Build Release ZIP
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and upload clean release ZIP
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $stageRoot = Join-Path $env:RUNNER_TEMP 'release-stage'
+          $stageDir = Join-Path $stageRoot 'Obsidian-Tools-for-Windows'
+          if (Test-Path -LiteralPath $stageRoot) {
+            Remove-Item -LiteralPath $stageRoot -Recurse -Force
+          }
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+
+          $items = @(
+            'Start-Setup.cmd',
+            'setup.ps1',
+            'README.md',
+            'LICENSE',
+            'markitdown-explorer',
+            'obsidian-github-sync',
+            'vault-health-check'
+          )
+          foreach ($item in $items) {
+            Copy-Item -LiteralPath $item -Destination (Join-Path $stageDir $item) -Recurse -Force
+          }
+
+          $zipName = "Obsidian-Tools-for-Windows-$env:TAG.zip"
+          $zipPath = Join-Path $env:RUNNER_TEMP $zipName
+          Compress-Archive -LiteralPath $stageDir -DestinationPath $zipPath -Force
+
+          gh release upload $env:TAG $zipPath --clobber
+          Write-Host "Uploaded $zipName to release $env:TAG"
