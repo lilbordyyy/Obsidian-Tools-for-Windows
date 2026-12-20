@@ -1,4 +1,4 @@
-name: PowerShell Syntax Check
+name: PowerShell Syntax & Tests
 
 on:
   push:

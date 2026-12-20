@@ -1,6 +1,6 @@
 # Obsidian Tools for Windows
 
-[![PowerShell Syntax Check](https://github.com/lilbordyyy/Obsidian-Tools-for-Windows/actions/workflows/ps-syntax.yml/badge.svg)](https://github.com/lilbordyyy/Obsidian-Tools-for-Windows/actions/workflows/ps-syntax.yml)
+[![PowerShell Syntax & Tests](https://github.com/lilbordyyy/Obsidian-Tools-for-Windows/actions/workflows/ps-syntax.yml/badge.svg)](https://github.com/lilbordyyy/Obsidian-Tools-for-Windows/actions/workflows/ps-syntax.yml)
 
 A small set of PowerShell scripts I use to manage Obsidian on Windows without admin rights or extra plugins.
 
@@ -38,6 +38,14 @@ Each folder also has its own `README.md` if you want to run a script directly.
 [PASS] Large files (>10 MB): 0
 [INFO] Git: not a Git repository
 === OVERALL: PASS (0 fails, 1 warning(s)) ===
+```
+
+## Tests
+
+Run the automated test suite locally (runs on both PowerShell 5.1 and 7+ in CI):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1
 ```
 
 ## Needs
