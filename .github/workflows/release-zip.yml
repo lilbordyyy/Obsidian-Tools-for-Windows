@@ -4,22 +4,38 @@ on:
   release:
     types: [published]
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release-zip-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
 
 jobs:
   package:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
-      - name: Checkout repository
+      - name: Checkout release tag
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
 
       - name: Build and upload clean release ZIP
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
+          REPO: ${{ github.repository }}
         run: |
+          $ErrorActionPreference = 'Stop'
+
+          if ([string]::IsNullOrWhiteSpace($env:TAG)) {
+            throw 'Release tag is empty.'
+          }
+          $safeTag = $env:TAG -replace '[^A-Za-z0-9._-]', '-'
+
           $stageRoot = Join-Path $env:RUNNER_TEMP 'release-stage'
           $stageDir = Join-Path $stageRoot 'Obsidian-Tools-for-Windows'
           if (Test-Path -LiteralPath $stageRoot) {
@@ -37,12 +53,21 @@ jobs:
             'vault-health-check'
           )
           foreach ($item in $items) {
+            if (-not (Test-Path -LiteralPath $item)) {
+              throw "Required release item missing: $item"
+            }
             Copy-Item -LiteralPath $item -Destination (Join-Path $stageDir $item) -Recurse -Force
           }
 
-          $zipName = "Obsidian-Tools-for-Windows-$env:TAG.zip"
+          $zipName = "Obsidian-Tools-for-Windows-$safeTag.zip"
           $zipPath = Join-Path $env:RUNNER_TEMP $zipName
           Compress-Archive -LiteralPath $stageDir -DestinationPath $zipPath -Force
 
-          gh release upload $env:TAG $zipPath --clobber
+          $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
+          Write-Host "Built $zipName (SHA256: $hash)"
+
+          gh release upload --repo $env:REPO --clobber -- $env:TAG $zipPath
+          if ($LASTEXITCODE -ne 0) {
+            throw "gh release upload failed with exit code $LASTEXITCODE"
+          }
           Write-Host "Uploaded $zipName to release $env:TAG"

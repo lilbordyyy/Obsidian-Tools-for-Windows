@@ -15,17 +15,20 @@ A small set of PowerShell scripts I use to manage Obsidian on Windows without ad
 
 ## Quick Start
 
-Put this repo in a **permanent folder** (for example `C:\Tools\Obsidian-Tools-for-Windows`) before running setup, because Explorer and Task Scheduler point directly to the scripts inside it.
+Put this folder in a **permanent location** (for example `C:\Tools\Obsidian-Tools-for-Windows`) before running setup. Do not leave it in `Downloads`, because Explorer and Task Scheduler point directly to the scripts inside it.
 
-1. Download the `.zip` from [Releases](https://github.com/lilbordyyy/Obsidian-Tools-for-Windows/releases) and extract it to a permanent folder.
-2. Double-click **`Start-Setup.cmd`** to open the install/uninstall menu (no terminal needed).
+1. Open [Releases](https://github.com/lilbordyyy/Obsidian-Tools-for-Windows/releases) and download **`Obsidian-Tools-for-Windows-vX.Y.Z.zip`** under **Assets** (not `Source code (zip)`).
+2. *(Recommended for unsigned downloads)* Right-click the `.zip` -> **Properties** -> check **Unblock** -> **OK**.
+3. Right-click the `.zip` -> **Extract All...** into `C:\Tools` (do not run files from inside the `.zip` preview). This creates `C:\Tools\Obsidian-Tools-for-Windows`.
+4. Open that folder and double-click **`Start-Setup.cmd`** to open the install/uninstall menu (no terminal needed).
+   - If Windows SmartScreen shows **"Windows protected your PC"**, click **More info** -> **Run anyway**.
 
 Or, if you prefer Git/PowerShell:
 
 ```powershell
 git clone https://github.com/lilbordyyy/Obsidian-Tools-for-Windows.git
 cd Obsidian-Tools-for-Windows
-powershell -ExecutionPolicy Bypass -File .\setup.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
 Each folder also has its own `README.md` if you want to run a script directly.
