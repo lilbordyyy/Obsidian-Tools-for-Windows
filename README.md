@@ -60,6 +60,10 @@ powershell -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1
 - `winget` (only if you want `markitdown-explorer` to auto-install `uv`)
 - [MarkItDown](https://github.com/microsoft/markitdown) (the installer can grab `uv` and `markitdown[pdf,docx,pptx,xlsx]` for you if missing)
 
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 Built and tested with help from Google Antigravity.
 
 ## License
