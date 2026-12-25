@@ -64,19 +64,74 @@ $rootPrefixLen = if ($vaultRoot.EndsWith('\')) { $vaultRoot.Length } else { $vau
 
 Write-Host "=== Vault Health Check ($(Get-Date -Format 'dd-MM-yyyy HH:mm')) ==="
 
+# Single pruned directory walk (never descends into .git or .trash)
+$limitBytes = [int64]$MaxFileSizeMB * 1MB
+$obsidianJsonFiles = New-Object 'System.Collections.Generic.List[System.IO.FileInfo]'
+$allVaultFiles = New-Object 'System.Collections.Generic.List[System.IO.FileInfo]'
+$mdFiles = New-Object 'System.Collections.Generic.List[System.IO.FileInfo]'
+$largeFiles = New-Object 'System.Collections.Generic.List[System.IO.FileInfo]'
+
+$stack = New-Object 'System.Collections.Generic.Stack[object]'
+$stack.Push([PSCustomObject]@{
+    Dir        = New-Object System.IO.DirectoryInfo $vaultRoot
+    InObsidian = $false
+    IsRoot     = $true
+})
+
+while ($stack.Count -gt 0) {
+    $cur = $stack.Pop()
+    try {
+        foreach ($f in $cur.Dir.EnumerateFiles()) {
+            if ($f.Length -gt $limitBytes) {
+                $largeFiles.Add($f)
+            }
+            if ($cur.InObsidian) {
+                if ($f.Extension -ieq '.json') {
+                    $obsidianJsonFiles.Add($f)
+                }
+            } else {
+                $allVaultFiles.Add($f)
+                if ($f.Extension -ieq '.md') {
+                    $mdFiles.Add($f)
+                }
+            }
+        }
+    } catch {
+        # Skip unreadable directories/files
+    }
+    try {
+        foreach ($sub in $cur.Dir.EnumerateDirectories()) {
+            if ($cur.IsRoot -and ($sub.Name -ieq '.git' -or $sub.Name -ieq '.trash')) {
+                continue
+            }
+            $stack.Push([PSCustomObject]@{
+                Dir        = $sub
+                InObsidian = ($cur.InObsidian -or ($cur.IsRoot -and $sub.Name -ieq '.obsidian'))
+                IsRoot     = $false
+            })
+        }
+    } catch {
+        # Skip unreadable directories
+    }
+}
+
 # 1. Obsidian JSON validity
 $obsidianDir = Join-Path $vaultRoot '.obsidian'
 if (Test-Path -LiteralPath $obsidianDir -PathType Container) {
-    $jsonFiles = @(Get-ChildItem -LiteralPath $obsidianDir -Recurse -Filter '*.json' -File -ErrorAction SilentlyContinue)
-    $badJson = @()
-    foreach ($jf in $jsonFiles) {
-        $raw = Get-Content -LiteralPath $jf.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+    $badJson = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($jf in $obsidianJsonFiles) {
+        $raw = $null
+        try {
+            $raw = [System.IO.File]::ReadAllText($jf.FullName, [System.Text.Encoding]::UTF8)
+        } catch {
+            $raw = $null
+        }
         if ($null -eq $raw -or -not (Test-JsonText -RawText $raw)) {
-            $badJson += $jf.FullName.Substring($rootPrefixLen)
+            $badJson.Add($jf.FullName.Substring($rootPrefixLen))
         }
     }
     if ($badJson.Count -eq 0) {
-        Write-Host "[PASS] Obsidian JSONs valid: $($jsonFiles.Count)/$($jsonFiles.Count)"
+        Write-Host "[PASS] Obsidian JSONs valid: $($obsidianJsonFiles.Count)/$($obsidianJsonFiles.Count)"
     } else {
         $fails++
         Write-Host "[FAIL] Invalid Obsidian JSONs: $($badJson -join ', ')"
@@ -85,18 +140,11 @@ if (Test-Path -LiteralPath $obsidianDir -PathType Container) {
     Write-Host '[SKIP] No .obsidian folder found'
 }
 
-# Collect all non-ignored vault files (attachments + Markdown notes)
-$allVaultFiles = @(Get-ChildItem -LiteralPath $vaultRoot -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
-    $rel = $_.FullName.Substring($rootPrefixLen)
-    $rel -notmatch '^(\.obsidian|\.trash|\.git)(\\|/|$)'
-})
-$mdFiles = @($allVaultFiles | Where-Object { $_.Extension -ieq '.md' })
-
 # 2. Broken [[wikilinks]] & 3. Orphan notes
 if (-not $SkipLinks -or -not $SkipOrphans) {
     $validTargets = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     $incoming = @{}
-    $noteMeta = @()
+    $noteMeta = New-Object 'System.Collections.Generic.List[object]'
 
     foreach ($vf in $allVaultFiles) {
         $relPath = $vf.FullName.Substring($rootPrefixLen).Replace('\', '/')
@@ -123,53 +171,62 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
         $relPath = $mf.FullName.Substring($rootPrefixLen).Replace('\', '/')
         $relNoExt = $relPath.Substring(0, $relPath.Length - 3)
         $incoming[$relNoExt.ToLowerInvariant()] = 0
-        $noteMeta += [PSCustomObject]@{
+        $noteMeta.Add([PSCustomObject]@{
             File      = $mf
             RelPath   = $relPath
             RelNoExt  = $relNoExt.ToLowerInvariant()
             BaseNoExt = $mf.BaseName.ToLowerInvariant()
-        }
+        })
     }
 
     $baseToKeys = @{}
     $suffixToKeys = @{}
     foreach ($n in $noteMeta) {
         if (-not $baseToKeys.ContainsKey($n.BaseNoExt)) {
-            $baseToKeys[$n.BaseNoExt] = @()
+            $baseToKeys[$n.BaseNoExt] = New-Object 'System.Collections.Generic.List[string]'
         }
-        $baseToKeys[$n.BaseNoExt] += $n.RelNoExt
+        $baseToKeys[$n.BaseNoExt].Add($n.RelNoExt)
 
         $parts = $n.RelNoExt -split '/'
         for ($i = 1; $i -lt $parts.Length; $i++) {
             $suffix = ($parts[$i..($parts.Length - 1)]) -join '/'
             if (-not $suffixToKeys.ContainsKey($suffix)) {
-                $suffixToKeys[$suffix] = @()
+                $suffixToKeys[$suffix] = New-Object 'System.Collections.Generic.List[string]'
             }
-            $suffixToKeys[$suffix] += $n.RelNoExt
+            $suffixToKeys[$suffix].Add($n.RelNoExt)
         }
     }
 
     $checkedLinks = 0
-    $brokenLinks = @()
-    $fencedBacktick = '(?ms)^[ \t>]*(`{3,})[^\r\n]*\r?\n.*?^[ \t>]*\1\s*$'
-    $fencedTilde = '(?ms)^[ \t>]*(~{3,})[^\r\n]*\r?\n.*?^[ \t>]*\1\s*$'
-    $obsidianComment = '(?s)%%.*?%%'
-    $htmlComment = '(?s)<!--.*?-->'
-    $inlineMultiBacktick = '(`{2,})[\s\S]*?\1'
-    $inlineSingleBacktick = '`[^`\r\n]*`'
-    $linkPattern = '\[\[([^\]\r\n]+)\]\]'
+    $brokenLinks = New-Object 'System.Collections.Generic.List[string]'
+    $rxOpts = [System.Text.RegularExpressions.RegexOptions]::Compiled
+    $rxFencedBacktick = New-Object System.Text.RegularExpressions.Regex '(?ms)^[ \t>]*(`{3,})[^\r\n]*\r?\n.*?^[ \t>]*\1\s*$', $rxOpts
+    $rxFencedTilde = New-Object System.Text.RegularExpressions.Regex '(?ms)^[ \t>]*(~{3,})[^\r\n]*\r?\n.*?^[ \t>]*\1\s*$', $rxOpts
+    $rxObsidianComment = New-Object System.Text.RegularExpressions.Regex '(?s)%%.*?%%', $rxOpts
+    $rxHtmlComment = New-Object System.Text.RegularExpressions.Regex '(?s)<!--.*?-->', $rxOpts
+    $rxInlineMulti = New-Object System.Text.RegularExpressions.Regex '(`{2,})[\s\S]*?\1', $rxOpts
+    $rxInlineSingle = New-Object System.Text.RegularExpressions.Regex '`[^`\r\n]*`', $rxOpts
+    $rxLink = New-Object System.Text.RegularExpressions.Regex '\[\[([^\]\r\n]+)\]\]', $rxOpts
+    $ord = [System.StringComparison]::Ordinal
 
     foreach ($n in $noteMeta) {
-        $rawText = Get-Content -LiteralPath $n.File.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-        if (-not $rawText) { continue }
-        $cleaned = [regex]::Replace($rawText, $fencedBacktick, '')
-        $cleaned = [regex]::Replace($cleaned, $fencedTilde, '')
-        $cleaned = [regex]::Replace($cleaned, $obsidianComment, '')
-        $cleaned = [regex]::Replace($cleaned, $htmlComment, '')
-        $cleaned = [regex]::Replace($cleaned, $inlineMultiBacktick, '')
-        $cleaned = [regex]::Replace($cleaned, $inlineSingleBacktick, '')
+        $rawText = $null
+        try {
+            $rawText = [System.IO.File]::ReadAllText($n.File.FullName, [System.Text.Encoding]::UTF8)
+        } catch {
+            continue
+        }
+        if ([string]::IsNullOrEmpty($rawText) -or $rawText.IndexOf('[[', $ord) -lt 0) { continue }
 
-        foreach ($m in [regex]::Matches($cleaned, $linkPattern)) {
+        $cleaned = $rawText
+        if ($cleaned.IndexOf('```', $ord) -ge 0) { $cleaned = $rxFencedBacktick.Replace($cleaned, '') }
+        if ($cleaned.IndexOf('~~~', $ord) -ge 0) { $cleaned = $rxFencedTilde.Replace($cleaned, '') }
+        if ($cleaned.IndexOf('%%', $ord) -ge 0) { $cleaned = $rxObsidianComment.Replace($cleaned, '') }
+        if ($cleaned.IndexOf('<!--', $ord) -ge 0) { $cleaned = $rxHtmlComment.Replace($cleaned, '') }
+        if ($cleaned.IndexOf('``', $ord) -ge 0) { $cleaned = $rxInlineMulti.Replace($cleaned, '') }
+        if ($cleaned.IndexOf('`', $ord) -ge 0) { $cleaned = $rxInlineSingle.Replace($cleaned, '') }
+
+        foreach ($m in $rxLink.Matches($cleaned)) {
             $rawLink = $m.Groups[1].Value.Trim()
             # Handle escaped pipes inside Markdown tables ([[Note\|Alias]])
             $target = ($rawLink -split '\|', 2)[0].TrimEnd('\')
@@ -185,7 +242,7 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
 
             $exists = $validTargets.Contains($target) -or $validTargets.Contains($targetNoExt)
             if (-not $exists) {
-                $brokenLinks += "$($n.RelPath) -> [[$rawLink]]"
+                $brokenLinks.Add("$($n.RelPath) -> [[$rawLink]]")
             } else {
                 if ($incoming.ContainsKey($targetNoExt)) {
                     if ($targetNoExt -ne $n.RelNoExt) { $incoming[$targetNoExt]++ }
@@ -220,11 +277,11 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
             if (-not $normIdx.EndsWith('.md')) { $normIdx += '.md' }
             $excludeRoot += $normIdx
         }
-        $orphans = @()
+        $orphans = New-Object 'System.Collections.Generic.List[string]'
         foreach ($n in $noteMeta) {
             if ($excludeRoot -contains $n.RelPath.ToLowerInvariant()) { continue }
             if ($incoming[$n.RelNoExt] -eq 0) {
-                $orphans += $n.RelPath
+                $orphans.Add($n.RelPath)
             }
         }
         if ($orphans.Count -eq 0) {
@@ -238,11 +295,6 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
 }
 
 # 4. Large files (>$MaxFileSizeMB MB, excluding .git and .trash)
-$limitBytes = [int64]$MaxFileSizeMB * 1MB
-$largeFiles = @(Get-ChildItem -LiteralPath $vaultRoot -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
-    $rel = $_.FullName.Substring($rootPrefixLen)
-    ($rel -notmatch '^(\.git|\.trash)(\\|/|$)') -and ($_.Length -gt $limitBytes)
-})
 if ($largeFiles.Count -eq 0) {
     Write-Host "[PASS] Large files (>$MaxFileSizeMB MB): 0"
 } else {
@@ -269,27 +321,33 @@ if ($IndexFile) {
     }
 }
 
-# 6. Optional Scheduled Tasks (exact name match, root folder)
-foreach ($tn in $TaskNames) {
-    $t = Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -eq $tn -and $_.TaskPath -eq '\' } | Select-Object -First 1
-    if ($t) {
-        $info = Get-ScheduledTaskInfo -TaskName $t.TaskName -TaskPath $t.TaskPath
-        if ($t.State -eq 'Disabled') {
-            $warns++
-            Write-Host "[WARN] Task $tn : State=Disabled"
-        } elseif ($t.State -eq 'Running') {
-            Write-Host "[INFO] Task $tn : State=Running, Next=$($info.NextRunTime)"
-        } elseif ($info.LastTaskResult -eq 267011) {
-            Write-Host "[INFO] Task $tn : State=$($t.State), has not run yet, Next=$($info.NextRunTime)"
-        } elseif ($t.State -eq 'Ready' -and $info.LastTaskResult -eq 0) {
-            Write-Host "[PASS] Task $tn : State=$($t.State), LastResult=0, Next=$($info.NextRunTime)"
+# 6. Optional Scheduled Tasks (exact name match, root folder; single query)
+if ($TaskNames.Count -gt 0) {
+    $rootTasksByName = @{}
+    foreach ($task in @(Get-ScheduledTask -TaskPath '\' -ErrorAction SilentlyContinue)) {
+        $rootTasksByName[$task.TaskName] = $task
+    }
+    foreach ($tn in $TaskNames) {
+        $t = if ($rootTasksByName.ContainsKey($tn)) { $rootTasksByName[$tn] } else { $null }
+        if ($t) {
+            $info = Get-ScheduledTaskInfo -TaskName $t.TaskName -TaskPath $t.TaskPath
+            if ($t.State -eq 'Disabled') {
+                $warns++
+                Write-Host "[WARN] Task $tn : State=Disabled"
+            } elseif ($t.State -eq 'Running') {
+                Write-Host "[INFO] Task $tn : State=Running, Next=$($info.NextRunTime)"
+            } elseif ($info.LastTaskResult -eq 267011) {
+                Write-Host "[INFO] Task $tn : State=$($t.State), has not run yet, Next=$($info.NextRunTime)"
+            } elseif ($t.State -eq 'Ready' -and $info.LastTaskResult -eq 0) {
+                Write-Host "[PASS] Task $tn : State=$($t.State), LastResult=0, Next=$($info.NextRunTime)"
+            } else {
+                $warns++
+                Write-Host "[WARN] Task $tn : State=$($t.State), LastResult=$($info.LastTaskResult), Next=$($info.NextRunTime)"
+            }
         } else {
-            $warns++
-            Write-Host "[WARN] Task $tn : State=$($t.State), LastResult=$($info.LastTaskResult), Next=$($info.NextRunTime)"
+            $fails++
+            Write-Host "[FAIL] Task $tn missing"
         }
-    } else {
-        $fails++
-        Write-Host "[FAIL] Task $tn missing"
     }
 }
 
@@ -313,9 +371,9 @@ if ($BackupDir) {
 
 # 8. Optional Required files
 if ($RequiredFiles.Count -gt 0) {
-    $missing = @()
+    $missing = New-Object 'System.Collections.Generic.List[string]'
     foreach ($rel in $RequiredFiles) {
-        if (-not (Test-Path -LiteralPath (Join-Path $vaultRoot $rel))) { $missing += $rel }
+        if (-not (Test-Path -LiteralPath (Join-Path $vaultRoot $rel))) { $missing.Add($rel) }
     }
     if ($missing.Count -eq 0) {
         Write-Host "[PASS] Required files: $($RequiredFiles.Count)/$($RequiredFiles.Count) present"
