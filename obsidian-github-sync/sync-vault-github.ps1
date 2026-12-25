@@ -19,6 +19,13 @@ function Write-SyncLog {
             if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
                 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
             }
+            if (Test-Path -LiteralPath $LogPath -PathType Leaf) {
+                $info = Get-Item -LiteralPath $LogPath
+                if ($info.Length -gt 1MB) {
+                    $tail = @(Get-Content -LiteralPath $LogPath -Tail 500 -Encoding UTF8)
+                    [System.IO.File]::WriteAllLines($LogPath, [string[]]$tail, (New-Object System.Text.UTF8Encoding($false)))
+                }
+            }
             Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8
         } catch {
             # Do not fail sync if logging cannot write
@@ -129,8 +136,21 @@ try {
                 Write-SyncLog "Pulled remote updates ($($beforeHead.Substring(0,7)) -> $($afterHead.Substring(0,7)))."
             }
         } else {
-            Write-SyncLog "Skipped fast-forward pull (offline, no upstream, or diverged); continuing."
+            $pullDetail = ($pullRes.Output | ForEach-Object { $_.ToString() } | Out-String).Trim()
+            if ($pullDetail -match 'Not possible to fast-forward|divergent') {
+                Write-SyncLog "WARN: Fast-forward pull skipped (local and remote diverged). Resolve manually before pushing."
+            } elseif ($pullDetail -match 'Authentication failed|Permission denied|could not read Username') {
+                Write-SyncLog "WARN: Fast-forward pull skipped (authentication failed). Re-authenticate Git credentials."
+            } elseif ($pullDetail -match "couldn't find remote ref|does not appear to be a git repository") {
+                Write-SyncLog "WARN: Fast-forward pull skipped (remote branch '$Remote/$Branch' not found yet)."
+            } else {
+                Write-SyncLog "Skipped fast-forward pull (offline or unreachable); continuing."
+            }
         }
+    }
+
+    if (-not (Test-Path -LiteralPath (Join-Path $resolvedVault '.gitignore') -PathType Leaf)) {
+        Write-SyncLog 'WARN: No .gitignore found in vault. Add one to avoid pushing plugin data.json, .env, or .trash/.'
     }
 
     $addRes = Invoke-GitCapture -GitExe $git -GitArgs @('add', '-A')
@@ -144,6 +164,16 @@ try {
     $changed = @()
     if ($diffRes.ExitCode -eq 0) {
         $changed = @($diffRes.Output | Where-Object { $_ -and $_.ToString().Trim() } | ForEach-Object { $_.ToString().Trim() })
+    }
+
+    foreach ($relChanged in $changed) {
+        $fullChanged = Join-Path $resolvedVault $relChanged
+        if (Test-Path -LiteralPath $fullChanged -PathType Leaf) {
+            $lenMB = (Get-Item -LiteralPath $fullChanged).Length / 1MB
+            if ($lenMB -gt 50) {
+                Write-SyncLog "WARN: Large staged file ($relChanged, $([math]::Round($lenMB, 1)) MB) may be rejected by GitHub."
+            }
+        }
     }
 
     $stamp = Get-Date -Format 'dd-MM-yyyy HH:mm'

@@ -4,7 +4,10 @@ $repoRoot = Split-Path -Path $PSScriptRoot -Parent
 $vaultCheckScript = Join-Path $repoRoot 'vault-health-check\Test-VaultHealth.ps1'
 $syncScript = Join-Path $repoRoot 'obsidian-github-sync\sync-vault-github.ps1'
 $convertScript = Join-Path $repoRoot 'markitdown-explorer\convert-to-markdown.ps1'
+$installMenuScript = Join-Path $repoRoot 'markitdown-explorer\install-context-menu.ps1'
+$uninstallMenuScript = Join-Path $repoRoot 'markitdown-explorer\uninstall-context-menu.ps1'
 $installTaskScript = Join-Path $repoRoot 'obsidian-github-sync\install-hourly-task.ps1'
+$uninstallTaskScript = Join-Path $repoRoot 'obsidian-github-sync\uninstall-hourly-task.ps1'
 $setupScript = Join-Path $repoRoot 'setup.ps1'
 
 $passed = 0
@@ -362,6 +365,83 @@ exit /b 2
         }
         Assert-True ($code -eq 1) "Expected exit 1, got $code. Output:`n$out"
         Assert-Contains $out 'setup.ps1 was not found'
+    }
+
+    # ------------------------------------------------------------
+    # 5. Expanded coverage: empty output, -WhatIf installers, VaultHealth checks #4-#9
+    # ------------------------------------------------------------
+    Invoke-Test 'ConvertToMarkdown: fails and cleans up when markitdown writes 0-byte file' {
+        $fakeBin = Join-Path $tempRoot 'fake-empty-bin'
+        $workDir = Join-Path $tempRoot 'docs-empty'
+        New-Item -ItemType Directory -Force -Path $fakeBin | Out-Null
+        New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+
+        $shim = @'
+@echo off
+type nul > "%~3"
+exit /b 0
+'@
+        Write-Utf8NoBom (Join-Path $fakeBin 'markitdown.cmd') $shim
+        $inputFile = Join-Path $workDir 'empty.pdf'
+        Write-Utf8NoBom $inputFile 'fake-pdf'
+
+        $newPath = "$fakeBin;$env:PATH"
+        $res = Invoke-PsScript -ScriptPath $convertScript -Arguments @('-InputPath', $inputFile, '-NoPopup') -EnvOverrides @{ PATH = $newPath }
+        Assert-True ($res.ExitCode -eq 1) "Expected exit 1 on 0-byte output, got $($res.ExitCode): $($res.Output)"
+        Assert-Contains $res.Output 'empty file'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $workDir 'empty.md'))) '0-byte output empty.md was not cleaned up!'
+    }
+
+    Invoke-Test 'Installers & uninstallers support -WhatIf safely' {
+        $r1 = Invoke-PsScript -ScriptPath $installMenuScript -Arguments @('-WhatIf')
+        Assert-True ($r1.ExitCode -eq 0) "install-context-menu -WhatIf failed: $($r1.Output)"
+        $r2 = Invoke-PsScript -ScriptPath $uninstallMenuScript -Arguments @('-WhatIf')
+        Assert-True ($r2.ExitCode -eq 0) "uninstall-context-menu -WhatIf failed: $($r2.Output)"
+        $r3 = Invoke-PsScript -ScriptPath $uninstallTaskScript -Arguments @('-TaskName', 'NonExistentTestTask', '-WhatIf')
+        Assert-True ($r3.ExitCode -eq 0) "uninstall-hourly-task -WhatIf failed: $($r3.Output)"
+    }
+
+    if ($hasGit) {
+        Invoke-Test 'install-hourly-task supports -WhatIf and rejects invalid -Branch' {
+            $repo = Join-Path $tempRoot 'task-test-repo'
+            New-Item -ItemType Directory -Force -Path $repo | Out-Null
+            [void](Invoke-TestGit @('-C', $repo, 'init', '-b', 'main'))
+            [void](Invoke-TestGit @('-C', $repo, 'remote', 'add', 'origin', 'https://example.com/test.git'))
+            Write-Utf8NoBom (Join-Path $repo '.gitignore') '.obsidian/'
+
+            $rOk = Invoke-PsScript -ScriptPath $installTaskScript -Arguments @('-VaultPath', $repo, '-TaskName', 'TestWhatIfTask', '-WhatIf')
+            Assert-True ($rOk.ExitCode -eq 0) "install-hourly-task -WhatIf failed: $($rOk.Output)"
+            Assert-Contains $rOk.Output 'What if:'
+
+            $rBad = Invoke-PsScript -ScriptPath $installTaskScript -Arguments @('-VaultPath', $repo, '-Branch', 'main" -BadArg x')
+            Assert-True ($rBad.ExitCode -ne 0) 'Expected invalid -Branch to fail'
+            Assert-Contains $rBad.Output 'Invalid branch name'
+        }
+    }
+
+    Invoke-Test 'VaultHealth: checks large files, backup ZIP, required files, corrupt .git, and skip flags' {
+        $vault = Join-Path $tempRoot 'vault-extra'
+        $backupDir = Join-Path $tempRoot 'vault-backups'
+        New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+        New-Item -ItemType Directory -Force -Path (Join-Path $vault '.git') | Out-Null
+        Write-Utf8NoBom (Join-Path $vault 'Home.md') 'See [[Missing]].'
+        Write-Utf8NoBom (Join-Path $vault 'big.bin') ('x' * 2048)
+        Write-Utf8NoBom (Join-Path $backupDir 'backup-test.zip') 'zip'
+
+        $res = Invoke-PsScript -ScriptPath $vaultCheckScript -Arguments @(
+            '-VaultPath', $vault,
+            '-MaxFileSizeMB', '0',
+            '-BackupDir', $backupDir,
+            '-RequiredFiles', 'Home.md',
+            '-SkipLinks',
+            '-SkipOrphans'
+        )
+        Assert-True ($res.ExitCode -eq 0) "Expected exit 0, got $($res.ExitCode): $($res.Output)"
+        Assert-Contains $res.Output '[WARN] Large files (>0 MB): 2'
+        Assert-Contains $res.Output '[PASS] Latest backup ZIP: backup-test.zip'
+        Assert-Contains $res.Output '[PASS] Required files: 1/1 present'
+        Assert-Contains $res.Output 'not a valid Git working tree'
+        Assert-True ($res.Output.IndexOf('NativeCommandError', [System.StringComparison]::Ordinal) -lt 0) 'Raw NativeCommandError leaked!'
     }
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {

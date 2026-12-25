@@ -63,8 +63,8 @@ while ($true) {
                 $branch = if ($branchRaw -and $branchRaw.Trim()) { $branchRaw.Trim() } else { 'main' }
                 $remoteRaw = Read-Host 'Git remote (press Enter for origin)'
                 $remote = if ($remoteRaw -and $remoteRaw.Trim()) { $remoteRaw.Trim() } else { 'origin' }
-                $hideRaw = Read-Host 'Hide note filenames from commit messages? (y/N)'
-                $noFilenames = ($hideRaw -match '^[Yy]')
+                $hideRaw = Read-Host 'Hide note filenames from commit messages? (Y/n)'
+                $noFilenames = -not ($hideRaw -match '^[Nn]')
                 & (Join-Path $PSScriptRoot 'obsidian-github-sync\install-hourly-task.ps1') -VaultPath $vaultPath -TaskName $taskName -IntervalHours $interval -Branch $branch -Remote $remote -NoFilenames:$noFilenames
             }
         }
