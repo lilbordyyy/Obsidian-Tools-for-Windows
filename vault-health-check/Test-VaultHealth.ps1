@@ -181,19 +181,21 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
 
     $baseToKeys = @{}
     $suffixToKeys = @{}
-    foreach ($n in $noteMeta) {
-        if (-not $baseToKeys.ContainsKey($n.BaseNoExt)) {
-            $baseToKeys[$n.BaseNoExt] = New-Object 'System.Collections.Generic.List[string]'
-        }
-        $baseToKeys[$n.BaseNoExt].Add($n.RelNoExt)
-
-        $parts = $n.RelNoExt -split '/'
-        for ($i = 1; $i -lt $parts.Length; $i++) {
-            $suffix = ($parts[$i..($parts.Length - 1)]) -join '/'
-            if (-not $suffixToKeys.ContainsKey($suffix)) {
-                $suffixToKeys[$suffix] = New-Object 'System.Collections.Generic.List[string]'
+    if (-not $SkipOrphans) {
+        foreach ($n in $noteMeta) {
+            if (-not $baseToKeys.ContainsKey($n.BaseNoExt)) {
+                $baseToKeys[$n.BaseNoExt] = New-Object 'System.Collections.Generic.List[string]'
             }
-            $suffixToKeys[$suffix].Add($n.RelNoExt)
+            $baseToKeys[$n.BaseNoExt].Add($n.RelNoExt)
+
+            $parts = $n.RelNoExt -split '/'
+            for ($i = 1; $i -lt $parts.Length; $i++) {
+                $suffix = ($parts[$i..($parts.Length - 1)]) -join '/'
+                if (-not $suffixToKeys.ContainsKey($suffix)) {
+                    $suffixToKeys[$suffix] = New-Object 'System.Collections.Generic.List[string]'
+                }
+                $suffixToKeys[$suffix].Add($n.RelNoExt)
+            }
         }
     }
 
@@ -243,7 +245,7 @@ if (-not $SkipLinks -or -not $SkipOrphans) {
             $exists = $validTargets.Contains($target) -or $validTargets.Contains($targetNoExt)
             if (-not $exists) {
                 $brokenLinks.Add("$($n.RelPath) -> [[$rawLink]]")
-            } else {
+            } elseif (-not $SkipOrphans) {
                 if ($incoming.ContainsKey($targetNoExt)) {
                     if ($targetNoExt -ne $n.RelNoExt) { $incoming[$targetNoExt]++ }
                 } elseif ($suffixToKeys.ContainsKey($targetNoExt)) {
@@ -392,18 +394,25 @@ if (Test-Path -LiteralPath (Join-Path $vaultRoot '.git')) {
     } else {
         Push-Location -LiteralPath $vaultRoot
         try {
-            $statusOut = & $git status --short 2>&1
-            $statusExit = $LASTEXITCODE
-            $curBranch = (& $git branch --show-current 2>$null | Out-String).Trim()
-            if (-not $curBranch) { $curBranch = '(detached)' }
-            $abRaw = (& $git rev-list --left-right --count "HEAD...$Remote/$Branch" 2>$null | Out-String).Trim()
-            $abExit = $LASTEXITCODE
+            $insideRes = (& $git rev-parse --is-inside-work-tree 2>$null | Out-String).Trim()
+            $insideExit = $LASTEXITCODE
+            if ($insideExit -ne 0 -or $insideRes -ne 'true') {
+                $statusExit = 1
+                $statusOut = @('Folder contains .git, but is not a valid Git working tree.')
+            } else {
+                $statusOut = & $git status --short 2>&1
+                $statusExit = $LASTEXITCODE
+                $curBranch = (& $git branch --show-current 2>$null | Out-String).Trim()
+                if (-not $curBranch) { $curBranch = '(detached)' }
+                $abRaw = (& $git rev-list --left-right --count "HEAD...$Remote/$Branch" 2>$null | Out-String).Trim()
+                $abExit = $LASTEXITCODE
+            }
         } finally {
             Pop-Location
         }
         if ($statusExit -ne 0) {
             $warns++
-            $errMsg = ($statusOut | Out-String).Trim()
+            $errMsg = (($statusOut | ForEach-Object { $_.ToString() }) -join ' ').Trim()
             Write-Host "[WARN] Git status failed: $errMsg"
         } else {
             $dirty = @($statusOut | Where-Object { $_ -and $_.ToString().Trim() })

@@ -1,3 +1,4 @@
+[CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [string[]]$Extensions = @('.pdf', '.docx', '.pptx', '.xlsx'),
     [switch]$AutoInstall
@@ -46,6 +47,10 @@ if (-not (Find-MarkItDown)) {
                 if ($LASTEXITCODE -ne 0) {
                     Write-Warning "winget exited with code $LASTEXITCODE. Install uv manually from https://docs.astral.sh/uv/"
                 }
+                # Refresh PATH from Machine + User registry so newly installed uv is found
+                $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+                $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+                $env:Path = "$machinePath;$userPath"
                 $uvExe = Find-Uv
             } else {
                 Write-Warning 'winget not found. Install uv manually from https://docs.astral.sh/uv/ and then run: uv tool install "markitdown[pdf,docx,pptx,xlsx]"'
@@ -66,7 +71,8 @@ if (-not (Find-MarkItDown)) {
     }
 }
 
-$cmdValue = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$convertScript`" -InputPath `"%1`""
+$psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$cmdValue = "`"$psExe`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$convertScript`" -InputPath `"%1`""
 
 foreach ($rawExt in $Extensions) {
     $ext = $rawExt.Trim()
@@ -74,10 +80,12 @@ foreach ($rawExt in $Extensions) {
     if (-not $ext.StartsWith('.')) { $ext = ".$ext" }
     $shellKey = "HKCU:\Software\Classes\SystemFileAssociations\$ext\shell\MarkItDown"
     $cmdKey = "$shellKey\command"
-    New-Item -Path $cmdKey -Force | Out-Null
-    Set-ItemProperty -LiteralPath $shellKey -Name '(Default)' -Value 'Convert to Markdown (MarkItDown)'
-    Set-ItemProperty -LiteralPath $cmdKey -Name '(Default)' -Value $cmdValue
-    Write-Output "Registered context menu for $ext"
+    if ($PSCmdlet.ShouldProcess($shellKey, "Register MarkItDown context menu for $ext")) {
+        New-Item -Path $cmdKey -Force | Out-Null
+        Set-ItemProperty -LiteralPath $shellKey -Name '(Default)' -Value 'Convert to Markdown (MarkItDown)'
+        Set-ItemProperty -LiteralPath $cmdKey -Name '(Default)' -Value $cmdValue
+        Write-Output "Registered context menu for $ext"
+    }
 }
 
 Write-Output 'Done. Right-click (or Shift+Right-click on Windows 11) a supported file to convert it.'

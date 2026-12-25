@@ -1,3 +1,4 @@
+[CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [string[]]$Extensions = @('.pdf', '.docx', '.pptx', '.xlsx')
 )
@@ -10,8 +11,10 @@ foreach ($rawExt in $Extensions) {
     if (-not $ext.StartsWith('.')) { $ext = ".$ext" }
     $shellKey = "HKCU:\Software\Classes\SystemFileAssociations\$ext\shell\MarkItDown"
     if (Test-Path -LiteralPath $shellKey) {
-        Remove-Item -LiteralPath $shellKey -Recurse -Force
-        Write-Output "Removed context menu for $ext"
+        if ($PSCmdlet.ShouldProcess($shellKey, "Remove MarkItDown context menu for $ext")) {
+            Remove-Item -LiteralPath $shellKey -Recurse -Force
+            Write-Output "Removed context menu for $ext"
+        }
     }
 }
 
