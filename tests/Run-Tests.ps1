@@ -124,6 +124,17 @@ Links: [[Sub/DeepNote]] [[DeepNote\|Alias]] [[image.png]] [[Note#Heading]] [[{{d
         Assert-Contains $res.Output '[PASS] HomeIndex.md lines:'
     }
 
+    Invoke-Test 'VaultHealth: nested notes, alias wikilinks, and heading links' {
+        $vault = Join-Path $tempRoot 'vault-nested-links'
+        Write-Utf8NoBom (Join-Path $vault 'Home.md') '[[Note|Alias]] [[Note#Section]] [[Archive/Nested/Note]]'
+        Write-Utf8NoBom (Join-Path $vault 'Archive\Nested\Note.md') '# Section'
+
+        $res = Invoke-PsScript -ScriptPath $vaultCheckScript -Arguments @('-VaultPath', $vault)
+        Assert-True ($res.ExitCode -eq 0) "Expected exit 0, got $($res.ExitCode): $($res.Output)"
+        Assert-Contains $res.Output '[PASS] Wikilinks: 3 checked, 0 broken'
+        Assert-Contains $res.Output '[PASS] Orphan notes: 0'
+    }
+
     Invoke-Test 'VaultHealth: detects broken wikilinks and empty/corrupt JSON' {
         $vault = Join-Path $tempRoot 'vault-bad'
         Write-Utf8NoBom (Join-Path $vault '.obsidian\broken.json') '{not-json'
@@ -370,6 +381,23 @@ exit /b 2
     # ------------------------------------------------------------
     # 5. Expanded coverage: empty output, -WhatIf installers, VaultHealth checks #4-#9
     # ------------------------------------------------------------
+    Invoke-Test 'VaultHealth: warns only for files above MaxFileSizeMB' {
+        $vault = Join-Path $tempRoot 'vault-file-size-threshold'
+        Write-Utf8NoBom (Join-Path $vault 'small.txt') ('x' * 32)
+        Write-Utf8NoBom (Join-Path $vault 'large.bin') ('x' * ((1MB) + 1))
+
+        $res = Invoke-PsScript -ScriptPath $vaultCheckScript -Arguments @(
+            '-VaultPath', $vault,
+            '-MaxFileSizeMB', '1',
+            '-SkipLinks',
+            '-SkipOrphans'
+        )
+        Assert-True ($res.ExitCode -eq 0) "Expected exit 0, got $($res.ExitCode): $($res.Output)"
+        Assert-Contains $res.Output '[WARN] Large files (>1 MB): 1'
+        Assert-Contains $res.Output 'large.bin'
+        Assert-True ($res.Output.IndexOf('small.txt', [System.StringComparison]::Ordinal) -lt 0) 'File below the threshold was reported as large.'
+    }
+
     Invoke-Test 'ConvertToMarkdown: fails and cleans up when markitdown writes 0-byte file' {
         $fakeBin = Join-Path $tempRoot 'fake-empty-bin'
         $workDir = Join-Path $tempRoot 'docs-empty'
