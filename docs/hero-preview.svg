@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="340" viewBox="0 0 880 340" role="img" aria-label="Obsidian Tools for Windows launcher menu and vault health check output">
+  <rect width="880" height="340" rx="14" fill="#0D1117"/>
+  <rect x="20" y="20" width="840" height="300" rx="12" fill="#161B22" stroke="#30363D" stroke-width="1.5"/>
+
+  <!-- Window chrome -->
+  <circle cx="48" cy="46" r="5.5" fill="#484F58"/>
+  <circle cx="68" cy="46" r="5.5" fill="#484F58"/>
+  <circle cx="88" cy="46" r="5.5" fill="#484F58"/>
+  <text x="112" y="50" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#8B949E">Start-Setup.cmd · Windows PowerShell 5.1 / 7+ · no admin rights</text>
+  <rect x="748" y="34" width="90" height="22" rx="11" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
+  <text x="793" y="49" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#3FB950">v1.0.6</text>
+  <line x1="20" y1="68" x2="860" y2="68" stroke="#30363D" stroke-width="1"/>
+
+  <!-- Left card: 3-tool menu -->
+  <text x="48" y="98" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="11" font-weight="600" fill="#8B949E" letter-spacing="0.8">INCLUDED TOOLS</text>
+
+  <rect x="48" y="112" width="372" height="54" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
+  <text x="66" y="135" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#58A6FF">1 · markitdown-explorer</text>
+  <text x="66" y="154" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#8B949E">Right-click .pdf, .docx, .pptx, .xlsx -&gt; Markdown</text>
+
+  <rect x="48" y="178" width="372" height="54" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
+  <text x="66" y="201" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#58A6FF">2 · obsidian-github-sync</text>
+  <text x="66" y="220" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#8B949E">Hourly Task Scheduler backup with clean pulls</text>
+
+  <rect x="48" y="244" width="372" height="54" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
+  <text x="66" y="267" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#58A6FF">3 · vault-health-check</text>
+  <text x="66" y="286" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" fill="#8B949E">Audits JSONs, wikilinks, orphans &amp; large files</text>
+
+  <!-- Right card: Sample output -->
+  <text x="444" y="98" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="11" font-weight="600" fill="#8B949E" letter-spacing="0.8">SAMPLE OUTPUT</text>
+
+  <rect x="444" y="112" width="388" height="186" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1"/>
+  <text x="462" y="138" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#58A6FF">&gt; .\vault-health-check\Test-VaultHealth.ps1</text>
+  <text x="462" y="162" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#8B949E">=== Vault Health Check ===</text>
+  <text x="462" y="186" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#3FB950">[PASS]</text>
+  <text x="514" y="186" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#E6EDF3">Obsidian JSONs valid: 1/1</text>
+  <text x="462" y="208" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#D29922">[WARN]</text>
+  <text x="514" y="208" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#E6EDF3">Broken wikilinks: 1</text>
+  <text x="462" y="230" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#8B949E">[INFO]</text>
+  <text x="514" y="230" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#E6EDF3">Orphan notes: 1</text>
+  <text x="462" y="252" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#3FB950">[PASS]</text>
+  <text x="514" y="252" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#E6EDF3">Large files (&gt;10 MB): 0</text>
+  <text x="462" y="280" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#3FB950">=== OVERALL: PASS (0 fails, 1 warning) ===</text>
+</svg>
